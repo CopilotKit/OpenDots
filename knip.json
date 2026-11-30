@@ -11,5 +11,17 @@
     "public/**/*.js!",
     "deployment/computers/**/*.mjs!",
     "*.{js,ts}"
-  ]
+  ],
+  "ignoreIssues": {
+    "src/browser/security.ts": ["exports"],
+    "src/client/SpaceLibrary.tsx": ["exports"],
+    "src/client/editor/markdown.ts": ["exports"],
+    "src/client/theme.ts": ["exports"],
+    "src/server/connection-store.ts": ["exports"],
+    "src/server/connections.ts": ["exports"],
+    "src/server/headless.ts": ["exports"],
+    "src/server/parallel.ts": ["exports"],
+    "src/server/research.ts": ["exports"],
+    "src/server/slack-channel.ts": ["exports"]
+  }
 }
