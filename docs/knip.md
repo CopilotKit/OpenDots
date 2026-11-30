@@ -33,4 +33,23 @@ npm run knip:production -- --debug
 
 Do not use broad autofix, global exports/types exclusions, blanket directory ignores or issue-count budgets to hide real findings. Any exception must identify its precise file/category/dependency, explain its legitimate use here, and state when it can be removed. Keep sanitized findings and the cleanup decisions in issue #147, not generated reports in commits.
 
+## Exceptions
+
+`ignoreIssues` in `knip.json` hides only unused `exports` in the files below. Each export is used by its own module through a local reference and is exported only so a regression test can call it directly. Default mode already counts these test imports; production mode does not, so without the entry each one would be reported as unused.
+
+| File                             | Exports used only by tests        | Test                          |
+| -------------------------------- | --------------------------------- | ----------------------------- |
+| `src/browser/security.ts`        | `isPublicAddress`                 | `tests/security.test.ts`      |
+| `src/client/SpaceLibrary.tsx`    | `pageExcerpt`                     | `tests/library.test.ts`       |
+| `src/client/editor/markdown.ts`  | `markdownManager`                 | `tests/markdown.test.ts`      |
+| `src/client/theme.ts`            | `resolveTheme`                    | `tests/dark-theme.test.ts`    |
+| `src/server/connection-store.ts` | `INTERRUPTED_ACTION_THRESHOLD_MS` | `tests/connections.test.ts`   |
+| `src/server/connections.ts`      | `exposedTools`, `normalizeResult` | `tests/connections.test.ts`   |
+| `src/server/headless.ts`         | `currentTurnText`                 | `tests/headless.test.ts`      |
+| `src/server/parallel.ts`         | `sourcesFromResult`               | `tests/parallel.test.ts`      |
+| `src/server/research.ts`         | `requestedUrls`                   | `tests/research.test.ts`      |
+| `src/server/slack-channel.ts`    | `slackIdentity`, `slackHandlers`  | `tests/slack-channel.test.ts` |
+
+The entries apply in both modes, so an export added to one of these files is not reported even if nothing uses it. Review new exports in these files by hand. Remove an entry when its test no longer imports the export, or when the export gains a production consumer. Do not add files to this list for any other reason.
+
 After each cleanup, run both Knip modes and the existing formatter, lint, typecheck, tests and build. Reviewers should verify the evidence for removals rather than accepting the report alone.
