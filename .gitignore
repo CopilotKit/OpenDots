@@ -1,7 +1,5 @@
 node_modules/
 dist/
-.env
-.env.*
 !.env.example
 .opendots/
 artifacts/
@@ -18,3 +16,4 @@ data/
 
 # Local hosted-project selection
 .copilotkit/
+config.bat
