@@ -27,7 +27,7 @@
   "dependencies": {
     "@ag-ui/client": "^1.0.5",
     "@ag-ui/core": "^1.0.5",
-    "@composio/core": "^0.22.0",
+    "@composio/core": "^0.34.0",
     "@copilotkit/channels": "^0.13.0",
     "@copilotkit/core": "^1.92.0",
     "@copilotkit/react-core": "^1.92.0",
