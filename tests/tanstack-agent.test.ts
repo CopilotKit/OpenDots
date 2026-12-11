@@ -3,10 +3,12 @@ import { EventType, type RunAgentInput } from '@ag-ui/core';
 import { lastValueFrom, toArray } from 'rxjs';
 import { DotAgent } from '../src/server/dot-agent.js';
 import { completion } from './fixtures/model-stream.js';
+import { responses } from './fixtures/responses-stream.js';
 import { Store } from '../src/server/store.js';
 import { WorkspaceStore } from '../src/server/workspace.js';
 import { pageReviewTool } from '../src/shared/page-review.js';
 import { connectionActionTool } from '../src/shared/connection-types.js';
+import type { PlatformConfig } from '../src/server/platform-config.js';
 
 const databases: Array<{ close(): void }> = [];
 afterEach(() => {
@@ -14,7 +16,7 @@ afterEach(() => {
   databases.splice(0).forEach((db) => db.close());
 });
 
-function fixture() {
+function fixture(config: Partial<PlatformConfig> = {}) {
   const store = new Store(':memory:');
   const workspace = new WorkspaceStore(':memory:', 'owner');
   databases.push(store, workspace);
@@ -31,6 +33,7 @@ function fixture() {
       runtimeUrl: '',
       voiceName: 'marin',
       slackUsers: [],
+      ...config,
     },
     dot.id,
   );
@@ -326,6 +329,96 @@ it('sends the configured model and no reasoning_effort unless the Dot overrides 
   expect(await body()).toMatchObject({
     model: 'dot-model',
     reasoning_effort: 'none',
+  });
+});
+
+it('sends the Dot model and native reasoning effort to Responses when it is selected', async () => {
+  const f = fixture({ dotModelApi: 'responses' });
+  const network = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => responses({ text: 'Done.' }));
+  const request = async () => {
+    await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+    const [url, init] = network.mock.lastCall ?? [];
+    return { url: String(url), body: JSON.parse(String(init?.body)) };
+  };
+  const inherited = await request();
+  expect(inherited.url).toBe('https://unused.invalid/v1/responses');
+  expect(inherited.body).toMatchObject({
+    model: 'custom-model',
+    max_output_tokens: 2200,
+    store: false,
+    include: ['reasoning.encrypted_content'],
+  });
+  expect(inherited.body).not.toHaveProperty('reasoning');
+  expect(inherited.body).not.toHaveProperty('reasoning_effort');
+  expect(inherited.body).not.toHaveProperty('max_completion_tokens');
+  f.workspace.updateDot(f.dot.id, {
+    ...f.dot,
+    model: 'dot-model',
+    reasoningEffort: 'high',
+  });
+  const overridden = await request();
+  expect(overridden.body).toMatchObject({
+    model: 'dot-model',
+    reasoning: { effort: 'high' },
+  });
+  expect(overridden.body).not.toHaveProperty('reasoning_effort');
+});
+
+it('continues a Responses tool call with its encrypted reasoning and the tool result', async () => {
+  const f = fixture({ dotModelApi: 'responses' });
+  f.workspace.updateDot(f.dot.id, { ...f.dot, reasoningEffort: 'medium' });
+  const network = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      responses({
+        toolCall: {
+          name: 'create_space_page',
+          arguments: { title: 'Notes', content: '# Notes' },
+        },
+      }),
+    )
+    .mockResolvedValueOnce(responses({ text: 'Created Notes.' }));
+  const events = await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+  expect(f.workspace.pages.list(f.dot.spaceId)).toEqual(
+    expect.arrayContaining([expect.objectContaining({ title: 'Notes' })]),
+  );
+  expect(events).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: EventType.TEXT_MESSAGE_CHUNK,
+        delta: 'Created Notes.',
+      }),
+    ]),
+  );
+  expect(network).toHaveBeenCalledTimes(2);
+  const continuation = JSON.parse(String(network.mock.calls[1][1]?.body));
+  expect(continuation.input).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'reasoning',
+        encrypted_content: 'fixture-encrypted-reasoning',
+      }),
+      expect.objectContaining({
+        type: 'function_call_output',
+        call_id: 'call_fixture',
+      }),
+    ]),
+  );
+});
+
+it('applies the configured output budget to Chat Completions', async () => {
+  const f = fixture({ dotMaxOutputTokens: 4096 });
+  const network = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(completion({ role: 'assistant', content: 'Done.' }));
+  await lastValueFrom(f.agent.run(f.input).pipe(toArray()));
+  expect(String(network.mock.calls[0][0])).toBe(
+    'https://unused.invalid/v1/chat/completions',
+  );
+  expect(JSON.parse(String(network.mock.calls[0][1]?.body))).toMatchObject({
+    max_completion_tokens: 4096,
   });
 });
 
