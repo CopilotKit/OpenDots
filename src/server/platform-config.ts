@@ -9,6 +9,8 @@ const INTELLIGENCE_API_KEY_ENV_NAMES = [
 export const INTELLIGENCE_KEY_MISSING_LABEL = `${INTELLIGENCE_API_KEY_ENV_NAMES[1]} (or ${INTELLIGENCE_API_KEY_ENV_NAMES[0]})`;
 export const DEFAULT_AGENT_RUN_TIMEOUT_MS = 90_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
+export const DEFAULT_DOT_MAX_OUTPUT_TOKENS = 2200;
+type DotModelApi = 'chat-completions' | 'responses';
 
 export function intelligenceApiKeyFromEnv(
   env: Record<string, string | undefined>,
@@ -38,6 +40,27 @@ export function agentRunTimeoutMsFromEnv(
   return value;
 }
 
+export function dotModelApiFromEnv(
+  env: Record<string, string | undefined>,
+): DotModelApi {
+  const raw = env.DOT_MODEL_API?.trim();
+  if (!raw) return 'chat-completions';
+  if (raw !== 'chat-completions' && raw !== 'responses')
+    throw new Error('DOT_MODEL_API must be chat-completions or responses.');
+  return raw;
+}
+
+export function dotMaxOutputTokensFromEnv(
+  env: Record<string, string | undefined>,
+): number {
+  const raw = env.DOT_MAX_OUTPUT_TOKENS?.trim();
+  if (!raw) return DEFAULT_DOT_MAX_OUTPUT_TOKENS;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1)
+    throw new Error('DOT_MAX_OUTPUT_TOKENS must be a positive integer.');
+  return value;
+}
+
 function firstNonEmptyEnvValue(
   env: Record<string, string | undefined>,
   names: readonly string[],
@@ -57,6 +80,8 @@ export interface PlatformConfig extends WebConfig {
   apiKey?: string;
   baseUrl: string;
   agentRunTimeoutMs?: number;
+  dotModelApi?: DotModelApi;
+  dotMaxOutputTokens?: number;
   computerSupervisorUrl?: string;
   computerSupervisorToken?: string;
   computerToken?: string;

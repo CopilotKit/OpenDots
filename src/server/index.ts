@@ -11,6 +11,8 @@ import { WorkspaceStore } from './workspace.js';
 import { Platform } from './platform.js';
 import {
   agentRunTimeoutMsFromEnv,
+  dotMaxOutputTokensFromEnv,
+  dotModelApiFromEnv,
   intelligenceApiKeyFromEnv,
   intelligenceWsUrlFromEnv,
   type PlatformConfig,
@@ -39,6 +41,8 @@ const config: PlatformConfig = {
   model: process.env.OPENAI_MODEL,
   baseUrl: process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1',
   agentRunTimeoutMs: agentRunTimeoutMsFromEnv(process.env),
+  dotModelApi: dotModelApiFromEnv(process.env),
+  dotMaxOutputTokens: dotMaxOutputTokensFromEnv(process.env),
   webSearchProvider: webSearchProvider(process.env.WEB_SEARCH_PROVIDER),
   parallelApiKey: process.env.PARALLEL_API_KEY,
   browserUrl: process.env.BROWSER_URL,
