@@ -39,6 +39,7 @@ export interface WebSource {
   url: string;
   text: string;
 }
+/** @internal */
 export function sourcesFromResult(
   result: unknown,
   warn: (message: string) => void = () => {},

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { voiceReceiptMessagePrefix } from '../shared/voice-receipt.js';
 import { scheduledTaskMessagePrefix } from '../shared/scheduled-message.js';
 
+/** @internal */
 export function currentTurnText(messages: Message[], error?: Error): string {
   if (error) throw error;
   const content = messages

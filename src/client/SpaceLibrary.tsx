@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { Page } from '../server/pages';
 import type { Space } from '../shared/types';
+/** @internal */
 export function pageExcerpt(content: string) {
   return content
     .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '')
