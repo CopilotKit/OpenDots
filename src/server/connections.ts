@@ -79,6 +79,7 @@ export interface ExposedTool {
 // Names are assigned over every tool, enabled or not, so turning one tool
 // off never moves its name to another. Approvals do not rely on names: they
 // bind to a stored connection, tool, and arguments.
+/** @internal */
 export function exposedTools(connections: Connection[]): ExposedTool[] {
   const used = new Set<string>();
   return connections
@@ -93,6 +94,7 @@ export function exposedTools(connections: Connection[]): ExposedTool[] {
     )
     .filter(({ tool }) => tool.enabled);
 }
+/** @internal */
 export function normalizeResult(result: unknown): ConnectionActionResult {
   const envelope = z
     .object({

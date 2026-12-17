@@ -28,6 +28,7 @@ export function safeFailure(error: unknown): string {
 }
 export const reportChannelFailure: Report = (operation, errors) =>
   console.error(`${operation}: ${errors.join('; ')}`);
+/** @internal */
 export function slackIdentity(
   context: ChannelIdentityContext,
   config: SlackConfig,
@@ -46,6 +47,7 @@ type Turn = {
   thread: Pick<Thread, 'runAgent' | 'post' | 'subscribe' | 'isSubscribed'>;
   message: IncomingMessage;
 };
+/** @internal */
 export function slackHandlers(options: {
   config: SlackConfig;
   ownerId: string;

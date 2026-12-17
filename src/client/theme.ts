@@ -15,6 +15,7 @@ export function themePreference(): ThemePreference {
   }
   return 'system';
 }
+/** @internal */
 export function resolveTheme(preference: ThemePreference, systemDark: boolean) {
   return preference === 'system' ? (systemDark ? 'dark' : 'light') : preference;
 }

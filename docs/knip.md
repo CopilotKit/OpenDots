@@ -33,4 +33,10 @@ npm run knip:production -- --debug
 
 Do not use broad autofix, global exports/types exclusions, blanket directory ignores or issue-count budgets to hide real findings. Any exception must identify its precise file/category/dependency, explain its legitimate use here, and state when it can be removed. Keep sanitized findings and the cleanup decisions in issue #147, not generated reports in commits.
 
+## Exceptions
+
+An export that is used inside its own module, and is exported only so a regression test can call it directly, is marked `/** @internal */`. Production mode ignores exports tagged `@internal`. Default mode still counts them, so if the test stops importing one, Knip reports it again. A new unused export in the same file is still reported.
+
+Remove the tag when the test no longer imports the export, or when the export gains a production consumer. Do not add `@internal` for any other reason.
+
 After each cleanup, run both Knip modes and the existing formatter, lint, typecheck, tests and build. Reviewers should verify the evidence for removals rather than accepting the report alone.

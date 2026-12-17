@@ -21,6 +21,7 @@ const modelResponse = z.object({
     .min(1),
 });
 const closers: Record<string, string> = { ')': '(', ']': '[' };
+/** @internal */
 export function requestedUrls(prompt: string): string[] {
   // Split Markdown link boundaries so a URL used as a link label does not
   // swallow the destination: [https://a](https://b) holds two URLs.

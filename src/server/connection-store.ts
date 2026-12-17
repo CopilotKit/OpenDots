@@ -11,6 +11,7 @@ type Row = Omit<Connection, 'hasToken' | 'tools'> & {
 };
 // MCP calls are bounded to 60 seconds. Keep a generous margin before treating
 // a result-less claim as interrupted, so a slow but live call cannot be run twice.
+/** @internal */
 export const INTERRUPTED_ACTION_THRESHOLD_MS = 5 * 60_000;
 
 export class ConnectionStore {
