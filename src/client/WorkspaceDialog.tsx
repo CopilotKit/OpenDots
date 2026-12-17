@@ -442,7 +442,8 @@ export function WorkspaceDialog({
                 ))}
               </select>
               <p className="muted" id="dot-reasoning-effort-help">
-                Sent as reasoning_effort. Dots always send tools, and OpenAI
+                Sent as reasoning_effort, or as reasoning.effort when
+                DOT_MODEL_API is responses. Dots always send tools, and OpenAI
                 reasoning models accept only none with tools on Chat
                 Completions.
               </p>

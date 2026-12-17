@@ -74,6 +74,8 @@ Edit `.env` on the server and restart after changes:
 | `INTELLIGENCE_GATEWAY_WS_URL`, `INTELLIGENCE_WS_URL` | Gateway WebSocket override (CLI name preferred; legacy name supported) |
 | `OPENAI_API_KEY`, `OPENAI_MODEL`                     | Model credential and model identifier                                  |
 | `OPENAI_BASE_URL`                                    | Compatible model API endpoint                                          |
+| `DOT_MODEL_API`                                      | Dot model API: `chat-completions` (default) or `responses`             |
+| `DOT_MAX_OUTPUT_TOKENS`                              | Output tokens per Dot model request (default `2200`)                   |
 | `OWNER_ID`                                           | Stable identity used for this deployment's conversations               |
 | `DATABASE_PATH`                                      | SQLite file containing pages, workspace and work metadata              |
 | `OWNER_TOKEN`                                        | Application access token; required for external bindings               |
@@ -83,7 +85,7 @@ Edit `.env` on the server and restart after changes:
 
 A non-empty `INTELLIGENCE_GATEWAY_WS_URL` takes precedence over `INTELLIGENCE_WS_URL`. Without either WebSocket override, OpenDots uses the hosted gateway. Set both the API and gateway endpoints when connecting a self-hosted deployment.
 
-The model environment variable names follow the configured provider adapter. Provider credentials belong in `.env`, not client-side variables or source code. A Dot's settings can override the model and set `reasoning_effort` for that Dot. Dots always send tools over Chat Completions, where OpenAI reasoning models accept only `none`; any other value fails the turn with the provider's error. Conversation history lives in the configured Intelligence project; copying the SQLite file alone does not back up that history.
+The model environment variable names follow the configured provider adapter. Provider credentials belong in `.env`, not client-side variables or source code. A Dot's settings can override the model and set the reasoning effort for that Dot. Dots always send tools. On Chat Completions the effort is sent as `reasoning_effort`, and OpenAI reasoning models accept only `none` with tools; any other value fails the turn with the provider's error. Set `DOT_MODEL_API=responses` to use the Responses API instead, where the effort is sent as `reasoning: { effort }`. Responses requests set `store: false` and ask for encrypted reasoning so tool calls can continue within a turn, and `DOT_MAX_OUTPUT_TOKENS` covers reasoning and visible output together. The current CopilotKit runtime does not yet carry that encrypted reasoning into later turns or review resumes ([CopilotKit#7672](https://github.com/CopilotKit/CopilotKit/pull/7672)). `OPENAI_BASE_URL` must point to a provider that implements the selected API; OpenDots does not fall back between APIs. Conversation history lives in the configured Intelligence project; copying the SQLite file alone does not back up that history.
 
 ## Pages and page conversations
 

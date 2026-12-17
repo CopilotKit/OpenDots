@@ -25,6 +25,7 @@ import { Store } from './store.js';
 import { WorkspaceStore } from './workspace.js';
 import {
   DEFAULT_AGENT_RUN_TIMEOUT_MS,
+  DEFAULT_DOT_MAX_OUTPUT_TOKENS,
   type PlatformConfig,
 } from './platform-config.js';
 import { browserResponse } from './research.js';
@@ -329,12 +330,33 @@ export class DotAgent extends AbstractAgent {
           initialSettings.memoryAllowed && dot.memoryAllowed
             ? this.store.memories().map((memory) => memory.text)
             : [];
+        const api = this.config.dotModelApi ?? 'chat-completions';
+        const maxOutputTokens =
+          this.config.dotMaxOutputTokens ?? DEFAULT_DOT_MAX_OUTPUT_TOKENS;
         const adapter = openaiCompatibleText(dot.model || this.config.model, {
           apiKey: this.config.apiKey,
           baseURL: this.config.baseUrl ?? 'https://api.openai.com/v1',
-          api: 'chat-completions',
+          api,
           maxRetries: 1,
         });
+        // Stateless Responses turns need the encrypted reasoning items back
+        // to continue tool calls without provider-side storage.
+        const modelOptions =
+          api === 'responses'
+            ? {
+                max_output_tokens: maxOutputTokens,
+                store: false,
+                include: ['reasoning.encrypted_content'],
+                ...(dot.reasoningEffort
+                  ? { reasoning: { effort: dot.reasoningEffort } }
+                  : {}),
+              }
+            : {
+                max_completion_tokens: maxOutputTokens,
+                ...(dot.reasoningEffort
+                  ? { reasoning_effort: dot.reasoningEffort }
+                  : {}),
+              };
         const start = async () => {
           const appTools =
             this.config.composioApiKey &&
@@ -395,12 +417,7 @@ export class DotAgent extends AbstractAgent {
                 abortController: ctx.abortController,
                 threadId: ctx.input.threadId,
                 runId: ctx.input.runId,
-                modelOptions: {
-                  max_completion_tokens: 2200,
-                  ...(dot.reasoningEffort
-                    ? { reasoning_effort: dot.reasoningEffort }
-                    : {}),
-                },
+                modelOptions,
                 agentLoopStrategy: maxIterations(
                   appTools.length ||
                     (dot.skillDeliveryEnabled &&
