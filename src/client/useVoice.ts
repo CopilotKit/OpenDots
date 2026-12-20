@@ -73,12 +73,28 @@ export function useVoice(
     clearTimeout(current.disconnectTimer);
     ending.current = true;
     setStatus('ending');
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () =>
+        controller.abort(
+          new Error(
+            'Hangup timed out. Local audio has been stopped; server confirmation is unavailable.',
+          ),
+        ),
+      10000,
+    );
     try {
       if (current.id)
-        await api(`/voice/calls/${current.id}/end`, 'POST', {
-          transcript: current.transcript.join('\n').slice(0, 20000),
-          anchorMessageId: anchor.current,
-        });
+        await api(
+          `/voice/calls/${current.id}/end`,
+          'POST',
+          {
+            transcript: current.transcript.join('\n').slice(0, 20000),
+            anchorMessageId: anchor.current,
+          },
+          controller.signal,
+        );
+      if (controller.signal.aborted) throw controller.signal.reason;
       onSaved();
     } catch (e) {
       setError(
@@ -87,6 +103,7 @@ export function useVoice(
           : 'Call ended, but its receipt could not be saved.',
       );
     } finally {
+      clearTimeout(timeout);
       closeMedia();
       session.current = undefined;
       ending.current = false;
