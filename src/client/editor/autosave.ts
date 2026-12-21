@@ -1,11 +1,13 @@
 import type { Page } from '../../server/pages';
+import type { DraftStorage } from './draft-storage';
 export type PageDraft = Pick<Page, 'title' | 'content' | 'parentId'>;
 export type SaveState = {
   page?: Page;
   draft?: PageDraft;
   remote?: Page;
-  status: 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
+  status: 'saved' | 'dirty' | 'saving' | 'error' | 'conflict' | 'recovered';
   error?: string;
+  recoveryError?: string;
 };
 export type SavePage = (
   id: string,
@@ -26,7 +28,10 @@ export class PageAutosave {
   private controller?: AbortController;
   private pending?: Promise<boolean>;
   private generation = 0;
-  constructor(private save: SavePage) {}
+  constructor(
+    private save: SavePage,
+    private recovery?: DraftStorage,
+  ) {}
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -36,6 +41,16 @@ export class PageAutosave {
   };
   private publish(patch: Partial<SaveState>) {
     this.state = { ...this.state, ...patch };
+    if (this.recovery && this.state.page && this.state.draft) {
+      try {
+        if (this.dirty) this.recovery.write(this.state.page, this.state.draft);
+        else this.recovery.remove(this.state.page);
+        this.state.recoveryError = undefined;
+      } catch {
+        this.state.recoveryError =
+          'Draft recovery is unavailable in this tab. Download your draft before leaving.';
+      }
+    }
     for (const listener of this.listeners) listener();
   }
   private get changed() {
@@ -49,7 +64,7 @@ export class PageAutosave {
     return (
       !!this.pending ||
       this.changed ||
-      ['error', 'conflict'].includes(this.state.status)
+      ['saving', 'error', 'conflict', 'recovered'].includes(this.state.status)
     );
   }
   receive(page: Page) {
@@ -58,12 +73,30 @@ export class PageAutosave {
       clearTimeout(this.timer);
       this.controller?.abort();
       this.pending = undefined;
+      let recovered;
+      try {
+        recovered = this.recovery?.read(page);
+      } catch {
+        // The next edit will report unavailable recovery without blocking it.
+      }
+      // A newer acknowledged server revision already contains this draft.
+      if (
+        recovered &&
+        page.revision > recovered.revision &&
+        equal(fields(page), recovered.draft)
+      )
+        recovered = undefined;
+      const conflict = recovered && recovered.revision !== page.revision;
       this.publish({
-        page,
-        draft: fields(page),
+        page: recovered ? { ...page, revision: recovered.revision } : page,
+        draft: recovered?.draft ?? fields(page),
         remote: page,
-        status: 'saved',
-        error: undefined,
+        status: recovered ? (conflict ? 'conflict' : 'recovered') : 'saved',
+        error: recovered
+          ? conflict
+            ? 'Recovered an unsaved draft, but the saved page has changed. Download your draft before loading the latest version.'
+            : 'Recovered an unsaved draft from this tab. Review it before saving, or discard it to use the saved page.'
+          : undefined,
       });
       return;
     }
@@ -92,7 +125,7 @@ export class PageAutosave {
   edit(patch: Partial<PageDraft>) {
     if (!this.state.draft) return;
     this.publish({ draft: { ...this.state.draft, ...patch } });
-    if (['error', 'conflict'].includes(this.state.status)) return;
+    if (['error', 'conflict', 'recovered'].includes(this.state.status)) return;
     this.publish({
       status: this.pending ? 'saving' : this.changed ? 'dirty' : 'saved',
       error: undefined,
@@ -104,7 +137,7 @@ export class PageAutosave {
     if (
       this.changed &&
       !this.pending &&
-      !['error', 'conflict'].includes(this.state.status)
+      !['error', 'conflict', 'recovered'].includes(this.state.status)
     )
       this.timer = setTimeout(() => void this.flush(), 800);
   }
@@ -117,10 +150,10 @@ export class PageAutosave {
     if (!this.state.page || !this.state.draft) return false;
     if (
       this.state.status === 'conflict' ||
-      (this.state.status === 'error' && !retry)
+      (['error', 'recovered'].includes(this.state.status) && !retry)
     )
       return false;
-    if (!this.changed && this.state.status !== 'error') {
+    if (!this.changed && !['error', 'recovered'].includes(this.state.status)) {
       this.publish({ status: 'saved', error: undefined });
       return true;
     }
@@ -232,11 +265,18 @@ export class PageAutosave {
       error: undefined,
     });
   }
-  dispose() {
+  dispose(discardDraft = false) {
     this.generation++;
     clearTimeout(this.timer);
     this.controller?.abort();
     this.pending = undefined;
     this.listeners.clear();
+    if (discardDraft && this.state.page) {
+      try {
+        this.recovery?.remove(this.state.page);
+      } catch {
+        // The server deletion has already succeeded.
+      }
+    }
   }
 }
