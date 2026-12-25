@@ -46,6 +46,7 @@ export function configured(config: Config): boolean {
       config.apiKey &&
       config.model &&
       ((config.webSearchProvider ?? 'parallel') === 'parallel' ||
+        (config.webSearchProvider ?? 'parallel') === 'keenable' ||
         (config.webSearchProvider === 'browser' &&
           config.browserUrl &&
           config.browserSecret)),
@@ -94,12 +95,17 @@ export async function research(
   let pages: WebSource[];
   const limitations: string[] = [];
   let screenshot: string | undefined;
-  if ((config.webSearchProvider ?? 'parallel') === 'parallel') {
+  if (
+    (config.webSearchProvider ?? 'parallel') === 'parallel' ||
+    (config.webSearchProvider ?? 'parallel') === 'keenable'
+  ) {
+    const providerName =
+      config.webSearchProvider === 'keenable' ? 'Keenable' : 'Parallel';
     const urls = requestedUrls(prompt);
     progress(
       urls.length
-        ? 'Reading the requested sources with Parallel.'
-        : 'Searching and reading public sources with Parallel.',
+        ? `Reading the requested sources with ${providerName}.`
+        : `Searching and reading public sources with ${providerName}.`,
     );
     pages = await parallelSources(
       {

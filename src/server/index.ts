@@ -41,6 +41,7 @@ const config: PlatformConfig = {
   agentRunTimeoutMs: agentRunTimeoutMsFromEnv(process.env),
   webSearchProvider: webSearchProvider(process.env.WEB_SEARCH_PROVIDER),
   parallelApiKey: process.env.PARALLEL_API_KEY,
+  keenableApiKey: process.env.KEENABLE_API_KEY,
   browserUrl: process.env.BROWSER_URL,
   browserSecret: process.env.BROWSER_SECRET,
   composioApiKey: process.env.COMPOSIO_API_KEY || undefined,
@@ -69,6 +70,7 @@ const researchConfig = {
   baseUrl: config.baseUrl,
   webSearchProvider: config.webSearchProvider,
   parallelApiKey: config.parallelApiKey,
+  keenableApiKey: config.keenableApiKey,
   browserUrl: config.browserUrl,
   browserSecret: config.browserSecret,
 };

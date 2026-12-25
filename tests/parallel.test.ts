@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  keenableSources,
   parallelSources,
   sourcesFromResult,
   webSearchProvider,
 } from '../src/server/parallel.js';
-import { research } from '../src/server/research.js';
+import { configured, research } from '../src/server/research.js';
 const mcp = vi.hoisted(() => ({
   connect: vi.fn(),
   callTool: vi.fn(),
@@ -38,7 +39,28 @@ describe('Parallel research', () => {
     expect(webSearchProvider()).toBe('parallel');
     expect(webSearchProvider('browser')).toBe('browser');
     expect(webSearchProvider('disabled')).toBe('disabled');
+    expect(webSearchProvider('keenable')).toBe('keenable');
     expect(() => webSearchProvider('other')).toThrow('WEB_SEARCH_PROVIDER');
+  });
+  it('accepts Keenable as a configured provider', () => {
+    expect(
+      configured({
+        mode: 'live',
+        apiKey: 'model-key',
+        model: 'test-model',
+        baseUrl: 'https://model.example',
+        webSearchProvider: 'keenable',
+      }),
+    ).toBe(true);
+    expect(
+      configured({
+        mode: 'live',
+        apiKey: 'model-key',
+        model: 'test-model',
+        baseUrl: 'https://model.example',
+        webSearchProvider: 'parallel',
+      }),
+    ).toBe(true);
   });
   it('searches, extracts and grounds a topic-only brief without a browser', async () => {
     mcp.callTool
@@ -180,4 +202,79 @@ it('preserves long research intent and records partial source failures', async (
   expect(warn).toHaveBeenCalledWith(
     expect.stringContaining('coverage is incomplete'),
   );
+});
+
+describe('Keenable provider', () => {
+  it('calls the public search endpoint keyless', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({
+          results: [
+            { url: 'https://example.com', title: 'Example', snippet: 'Text.' },
+          ],
+        }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    const sources = await keenableSources(
+      { objective: 'Compare' },
+      { webSearchProvider: 'keenable' },
+      signal,
+    );
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe('https://api.keenable.ai/v1/search/public');
+    expect(init.headers['X-Keenable-Title']).toBe('OpenDots');
+    expect(init.body).toContain('Compare');
+    expect(sources).toEqual([
+      { title: 'Example', url: 'https://example.com', text: 'Text.' },
+    ]);
+  });
+  it('sends X-API-Key when configured', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ results: [] }));
+    vi.stubGlobal('fetch', fetch);
+    await keenableSources(
+      { objective: 'Compare' },
+      { webSearchProvider: 'keenable', keenableApiKey: 'key' },
+      signal,
+    );
+    expect(fetch.mock.calls[0][0]).toBe('https://api.keenable.ai/v1/search');
+    expect(fetch.mock.calls[0][1].headers['X-API-Key']).toBe('key');
+  });
+  it('filters malformed and duplicate Keenable results', async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      Response.json({
+        results: [
+          { url: 'https://example.com', title: 'A', snippet: 'one' },
+          { url: 'https://example.com', title: 'dup', snippet: 'x' },
+          { url: 'not-a-url' },
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const warn = vi.fn();
+    const sources = await keenableSources(
+      { objective: 'x', onWarning: warn },
+      { webSearchProvider: 'keenable' },
+      signal,
+    );
+    expect(sources).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('malformed'),
+    );
+  });
+  it('routes parallelSources to Keenable', async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      Response.json({
+        results: [{ url: 'https://example.com', title: 'A', snippet: 't' }],
+      }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const sources = await parallelSources(
+      { objective: 'x' },
+      { webSearchProvider: 'keenable' },
+      signal,
+    );
+    expect(sources).toHaveLength(1);
+  });
 });

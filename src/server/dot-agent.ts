@@ -232,7 +232,8 @@ export class DotAgent extends AbstractAgent {
         if (
           dot.researchAllowed &&
           initialSettings.researchAllowed &&
-          (this.config.webSearchProvider ?? 'parallel') === 'parallel'
+          (this.config.webSearchProvider ?? 'parallel') !== 'disabled' &&
+          (this.config.webSearchProvider ?? 'parallel') !== 'browser'
         ) {
           const capture = async (
             objective: string,
