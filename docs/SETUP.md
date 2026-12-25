@@ -4,7 +4,7 @@ OpenDots runs a React app and a Node server. The server stores pages, Space and 
 
 ## Local development
 
-Use Node.js 24 and npm.
+Use Node.js 24 and npm. Keep the committed lockfile when installing. The client build routes A2UI schema imports to the `zod/v3` compatibility entry in Zod 4 because A2UI 0.15 uses `ZodEffects`. OpenDots uses the Zod 4 API.
 
 ```sh
 npm ci
