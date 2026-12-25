@@ -1,4 +1,9 @@
-import { parallelSources, type WebConfig, type WebSource } from './parallel.js';
+import {
+  parallelSources,
+  searchProviderName,
+  type WebConfig,
+  type WebSource,
+} from './parallel.js';
 import { z } from 'zod';
 import type { Memory, Result } from '../shared/types.js';
 export interface Config extends WebConfig {
@@ -45,8 +50,7 @@ export function configured(config: Config): boolean {
     Boolean(
       config.apiKey &&
       config.model &&
-      ((config.webSearchProvider ?? 'parallel') === 'parallel' ||
-        (config.webSearchProvider ?? 'parallel') === 'keenable' ||
+      (searchProviderName(config) ||
         (config.webSearchProvider === 'browser' &&
           config.browserUrl &&
           config.browserSecret)),
@@ -95,12 +99,8 @@ export async function research(
   let pages: WebSource[];
   const limitations: string[] = [];
   let screenshot: string | undefined;
-  if (
-    (config.webSearchProvider ?? 'parallel') === 'parallel' ||
-    (config.webSearchProvider ?? 'parallel') === 'keenable'
-  ) {
-    const providerName =
-      config.webSearchProvider === 'keenable' ? 'Keenable' : 'Parallel';
+  const providerName = searchProviderName(config);
+  if (providerName) {
     const urls = requestedUrls(prompt);
     progress(
       urls.length

@@ -32,6 +32,7 @@ services:
       OPENAI_MODEL: ${OPENAI_MODEL:-}
       WEB_SEARCH_PROVIDER: ${WEB_SEARCH_PROVIDER:-parallel}
       PARALLEL_API_KEY: ${PARALLEL_API_KEY:-}
+      KEENABLE_API_KEY: ${KEENABLE_API_KEY:-}
       BROWSER_URL: http://browser:4311
       BROWSER_SECRET: ${BROWSER_SECRET:-}
     volumes:
