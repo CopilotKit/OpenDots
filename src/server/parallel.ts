@@ -6,7 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
 
-export type WebSearchProvider = 'parallel' | 'browser' | 'disabled' | 'keenable';
+export type WebSearchProvider =
+  'parallel' | 'browser' | 'disabled' | 'keenable';
 export interface WebConfig {
   webSearchProvider?: WebSearchProvider;
   parallelApiKey?: string;
@@ -153,9 +154,7 @@ export async function keenableSources(
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 200);
-    throw new Error(
-      `Keenable search failed (${response.status}): ${detail}`,
-    );
+    throw new Error(`Keenable search failed (${response.status}): ${detail}`);
   }
   const data: { results?: unknown } = (await response.json()) as {
     results?: unknown;
@@ -231,8 +230,7 @@ export async function parallelSources(
 ): Promise<WebSource[]> {
   signal.throwIfAborted();
   const provider = config.webSearchProvider ?? 'parallel';
-  if (provider === 'keenable')
-    return keenableSources(request, config, signal);
+  if (provider === 'keenable') return keenableSources(request, config, signal);
   if (provider !== 'parallel')
     throw new Error('Parallel web research is disabled.');
   const version = opendotsPackageVersion();

@@ -206,15 +206,13 @@ it('preserves long research intent and records partial source failures', async (
 
 describe('Keenable provider', () => {
   it('calls the public search endpoint keyless', async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(
-        Response.json({
-          results: [
-            { url: 'https://example.com', title: 'Example', snippet: 'Text.' },
-          ],
-        }),
-      );
+    const fetch = vi.fn().mockResolvedValue(
+      Response.json({
+        results: [
+          { url: 'https://example.com', title: 'Example', snippet: 'Text.' },
+        ],
+      }),
+    );
     vi.stubGlobal('fetch', fetch);
     const sources = await keenableSources(
       { objective: 'Compare' },
@@ -259,9 +257,7 @@ describe('Keenable provider', () => {
       signal,
     );
     expect(sources).toHaveLength(1);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('malformed'),
-    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('malformed'));
   });
   it('routes parallelSources to Keenable', async () => {
     const fetch = vi.fn().mockResolvedValue(
