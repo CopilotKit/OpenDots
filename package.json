@@ -32,7 +32,7 @@
     "@copilotkit/core": "^1.92.0",
     "@copilotkit/react-core": "^1.92.0",
     "@copilotkit/runtime": "^1.92.0",
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@tanstack/ai": "^0.63.0",
     "@tanstack/ai-openai": "^0.25.1",
@@ -46,7 +46,7 @@
     "@tiptap/react": "3.31.3",
     "@tiptap/starter-kit": "3.31.3",
     "@tiptap/suggestion": "3.31.3",
-    "hono": "^4.13.11",
+    "hono": "^4.13.26",
     "lucide-react": "^1.48.0",
     "playwright": "^1.63.0",
     "react": "^19.3.0",
@@ -87,9 +87,9 @@
   "overrides": {
     "undici": "^6.29.2",
     "rxjs": "$rxjs",
-    "graphql-scalars": "^2.0.1",
-    "katex": "^0.18.2",
-    "zod": "^4.6.6",
-    "@hono/node-server": "2.1.6"
+    "@hono/node-server@^1": "$@hono/node-server",
+    "graphql-scalars@^1": "^2.0.1",
+    "katex@^0.16": "^0.18.2",
+    "zod@^3": "$zod"
   }
 }
