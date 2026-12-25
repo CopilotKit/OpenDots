@@ -6,24 +6,38 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
 
-export type WebSearchProvider = 'parallel' | 'browser' | 'disabled';
+export type WebSearchProvider =
+  'parallel' | 'browser' | 'disabled' | 'keenable';
 export interface WebConfig {
   webSearchProvider?: WebSearchProvider;
   parallelApiKey?: string;
+  keenableApiKey?: string;
 }
 export function webSearchProvider(value?: string): WebSearchProvider {
   if (!value) return 'parallel';
-  if (value === 'parallel' || value === 'browser' || value === 'disabled')
+  if (
+    value === 'parallel' ||
+    value === 'browser' ||
+    value === 'disabled' ||
+    value === 'keenable'
+  )
     return value;
   throw new Error(
-    'WEB_SEARCH_PROVIDER must be parallel, browser, or disabled.',
+    'WEB_SEARCH_PROVIDER must be parallel, browser, disabled, or keenable.',
   );
+}
+export function searchProviderName({
+  webSearchProvider = 'parallel',
+}: WebConfig) {
+  if (webSearchProvider === 'parallel') return 'Parallel';
+  if (webSearchProvider === 'keenable') return 'Keenable';
 }
 const source = z.object({
   url: z
     .string()
     .url()
     .refine((value) => {
+      if (!URL.canParse(value)) return false;
       const url = new URL(value);
       return (
         ['http:', 'https:'].includes(url.protocol) &&
@@ -112,6 +126,92 @@ export function sourcesFromResult(
     );
   return sources;
 }
+interface WebRequest {
+  objective: string;
+  urls?: string[];
+  sessionId?: string;
+  searchQueries?: string[];
+  onWarning?: (message: string) => void;
+}
+const keenableResult = source.pick({ url: true, title: true }).extend({
+  snippet: z.string().trim().min(1),
+});
+async function keenableSources(
+  request: WebRequest,
+  config: WebConfig,
+  signal: AbortSignal,
+): Promise<WebSource[]> {
+  const apiKey = config.keenableApiKey?.trim();
+  const endpoint = apiKey
+    ? 'https://api.keenable.ai/v1/search'
+    : 'https://api.keenable.ai/v1/search/public';
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (apiKey) headers['X-API-Key'] = apiKey;
+  else headers['X-Keenable-Title'] = 'OpenDots';
+
+  // Keenable reads a URL directly when it is the entire search query.
+  const urls = z.array(source.shape.url).parse(request.urls ?? []);
+  const keywords = request.searchQueries?.join(' ').trim();
+  const queries = urls.length
+    ? urls.slice(0, 5)
+    : [keywords || request.objective];
+  const sources = new Map<string, WebSource>();
+  let discarded = 0;
+  const boundedSignal = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+  for (const query of queries) {
+    boundedSignal.throwIfAborted();
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      redirect: 'error',
+      body: JSON.stringify({
+        query,
+        max_results: urls.length ? 1 : 5,
+        objective:
+          !urls.length && keywords
+            ? Array.from(request.objective).slice(0, 1000).join('')
+            : undefined,
+      }),
+      signal: boundedSignal,
+    });
+    if (!response.ok)
+      throw new Error(`Keenable search failed (${response.status}).`);
+    const data = z
+      .object({ results: z.array(z.unknown()) })
+      .safeParse(await response.json().catch(() => null));
+    boundedSignal.throwIfAborted();
+    if (!data.success)
+      throw new Error('Keenable returned an invalid response.');
+    for (const item of data.data.results) {
+      const parsed = keenableResult.safeParse(item);
+      if (!parsed.success) {
+        discarded++;
+        continue;
+      }
+      const { url, title, snippet } = parsed.data;
+      if (!sources.has(url))
+        sources.set(url, {
+          title: title || url,
+          url,
+          text: snippet.slice(0, 6000),
+        });
+      if (urls.length || sources.size === 5) break;
+    }
+  }
+  if (!sources.size)
+    throw new Error('Keenable found no usable source evidence.');
+  if (discarded)
+    request.onWarning?.(
+      `Skipped ${discarded} malformed or empty Keenable result(s); coverage is incomplete.`,
+    );
+  if (urls.length > sources.size)
+    request.onWarning?.(
+      'Some requested URLs could not be read. Keenable reads up to five URLs.',
+    );
+  return [...sources.values()];
+}
 // src/server (tsx and tests) and dist/server/server (the production build) both
 // sit below the repository package.json. Walk up so either layout resolves it.
 function opendotsPackageVersion(): string {
@@ -143,18 +243,14 @@ function opendotsPackageVersion(): string {
   throw new Error('Could not read the OpenDots version from package.json.');
 }
 export async function parallelSources(
-  request: {
-    objective: string;
-    urls?: string[];
-    sessionId?: string;
-    searchQueries?: string[];
-    onWarning?: (message: string) => void;
-  },
+  request: WebRequest,
   config: WebConfig,
   signal: AbortSignal,
 ): Promise<WebSource[]> {
   signal.throwIfAborted();
-  if ((config.webSearchProvider ?? 'parallel') !== 'parallel')
+  const provider = config.webSearchProvider ?? 'parallel';
+  if (provider === 'keenable') return keenableSources(request, config, signal);
+  if (provider !== 'parallel')
     throw new Error('Parallel web research is disabled.');
   const version = opendotsPackageVersion();
   const client = new Client({ name: 'opendots', version });

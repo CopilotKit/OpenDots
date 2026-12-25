@@ -1,4 +1,4 @@
-import { parallelSources } from './parallel.js';
+import { parallelSources, searchProviderName } from './parallel.js';
 import { pageReviewTool } from '../shared/page-review.js';
 import { ComputerService } from './computer-service.js';
 import { computerTools } from './computer-tools.js';
@@ -229,10 +229,11 @@ export class DotAgent extends AbstractAgent {
                 }),
               ]
             : [];
+        const providerName = searchProviderName(this.config);
         if (
           dot.researchAllowed &&
           initialSettings.researchAllowed &&
-          (this.config.webSearchProvider ?? 'parallel') === 'parallel'
+          providerName
         ) {
           const capture = async (
             objective: string,
@@ -273,8 +274,7 @@ export class DotAgent extends AbstractAgent {
           tools.push(
             defineTool({
               name: 'search_web',
-              description:
-                'Search public web sources and read relevant excerpts for a research question. Return source URLs for citations. Sends the question to Parallel.',
+              description: `Search public web sources and read relevant excerpts for a research question. Return source URLs for citations. Sends the question to ${providerName}.`,
               parameters: z.object({
                 objective: z.string().min(1).max(4000),
                 search_queries: z
@@ -290,8 +290,7 @@ export class DotAgent extends AbstractAgent {
             }),
             defineTool({
               name: 'read_public_page',
-              description:
-                'Extract source evidence from a public HTTP(S) URL with Parallel. No authenticated browsing or write actions.',
+              description: `Extract source evidence from a public HTTP(S) URL with ${providerName}. No authenticated browsing or write actions.`,
               parameters: z.object({ url: z.string().url().max(2048) }),
               execute: ({ url }) =>
                 capture('Read the page for relevant source evidence.', [url]),

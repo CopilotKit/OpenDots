@@ -101,6 +101,8 @@ Back up both storage layers: SQLite contains page content and thread bindings; t
 
 Parallel is selected by default (`WEB_SEARCH_PROVIDER=parallel`). Live research needs the model configuration, but no browser worker. An optional server-side `PARALLEL_API_KEY` enables authenticated usage and higher limits. The anonymous MCP endpoint is free for light use. Queries, selected URLs, research objectives and a stable session identifier go to Parallel. See [public-web research](../README.md#public-web-research) for data sharing, permissions and limitations.
 
+Set `WEB_SEARCH_PROVIDER=keenable` to use [Keenable HTTP search](https://docs.keenable.ai/api-reference/search). Leave `KEENABLE_API_KEY` empty for the public endpoint or set it on the server for authenticated requests. A failed authenticated request never falls back to public access. Keenable receives the server IP address, queries, research objectives and any URLs supplied for reading. Its [default policy](https://docs.keenable.ai/data-privacy) logs requests with or without a key. Keep private information out of research requests.
+
 Set `WEB_SEARCH_PROVIDER=disabled` to turn off these research tools, or `WEB_SEARCH_PROVIDER=browser` for the existing URL-only reader. The browser service reads a supplied public URL and returns page text and a capture. Configure `BROWSER_URL` and `BROWSER_SECRET`, then run:
 
 ```sh
