@@ -1,10 +1,14 @@
-import { Store } from './store.js';
+import { DEFAULT_WORKER_LEASE_MS, Store } from './store.js';
 import type { Result, Memory } from '../shared/types.js';
 import type { Claim } from './store.js';
 import { research, type Config } from './research.js';
+import { DEFAULT_AGENT_RUN_TIMEOUT_MS } from './platform-config.js';
 export class Runner {
   private timer?: ReturnType<typeof setInterval>;
-  private active = new Map<string, AbortController>();
+  private active = new Map<
+    string,
+    { claim: Claim; controller: AbortController }
+  >();
   constructor(
     private store: Store,
     private config: Config,
@@ -14,6 +18,7 @@ export class Runner {
       signal: AbortSignal,
       progress: (text: string) => void,
     ) => Promise<Result>,
+    private runTimeoutMs = DEFAULT_AGENT_RUN_TIMEOUT_MS,
   ) {}
   start() {
     if (!this.timer) {
@@ -24,20 +29,18 @@ export class Runner {
   stop() {
     clearInterval(this.timer);
     this.timer = undefined;
-    for (const task of this.store.tasks()) {
-      if (this.active.has(task.id) && task.lease)
-        this.store.interrupt(
-          { ...task, lease: task.lease },
-          'Server stopped during this run. Review completed effects before retrying.',
-        );
-    }
+    for (const { claim } of this.active.values())
+      this.store.interrupt(
+        claim,
+        'Server stopped during this run. Review completed effects before retrying.',
+      );
     this.abortAll();
   }
   abort(id: string) {
-    this.active.get(id)?.abort(new Error('Run stopped.'));
+    this.active.get(id)?.controller.abort(new Error('Run stopped.'));
   }
   abortAll() {
-    for (const controller of this.active.values())
+    for (const { controller } of this.active.values())
       controller.abort(new Error('Run stopped because settings changed.'));
   }
   async tick() {
@@ -53,10 +56,14 @@ export class Runner {
   }
   private async runTick() {
     if (this.active.size) return;
-    const claim = this.store.claim();
+    // Leave time to persist the outcome after the configured run timeout.
+    const claim = this.store.claim(
+      Date.now(),
+      Math.max(DEFAULT_WORKER_LEASE_MS, this.runTimeoutMs * 2),
+    );
     if (!claim) return;
     const controller = new AbortController();
-    this.active.set(claim.id, controller);
+    this.active.set(claim.id, { claim, controller });
     const ownershipCheck = setInterval(() => {
       try {
         if (!this.store.owns(claim))
@@ -68,9 +75,11 @@ export class Runner {
     const timeout = setTimeout(
       () =>
         controller.abort(
-          new Error('Research exceeded the 90 second time limit.'),
+          new Error(
+            `Research exceeded the ${this.runTimeoutMs / 1000} second time limit.`,
+          ),
         ),
-      90_000,
+      this.runTimeoutMs,
     );
     try {
       const settings = this.store.settings();

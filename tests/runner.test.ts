@@ -1,4 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Store } from '../src/server/store.js';
 import { Runner } from '../src/server/runner.js';
 import { research, type Config } from '../src/server/research.js';
@@ -11,6 +14,35 @@ const config: Config = {
   baseUrl: 'https://model.example/v1',
 };
 afterEach(() => vi.unstubAllGlobals());
+it('records generic scheduled runs without research wording', async () => {
+  const store = new Store(':memory:');
+  const prompt = 'Draft a welcome email.';
+  const result = {
+    text: 'A concise welcome email.',
+    sources: [],
+    sample: false,
+  };
+  const execute = vi.fn(async () => result);
+  const runner = new Runner(store, config, execute);
+  const task = store.createTask(prompt);
+
+  try {
+    await runner.tick();
+
+    const detail = store.detail(task.id)!;
+    expect(detail.task.prompt).toBe(prompt);
+    expect(detail.runs[0].result).toEqual(result);
+    expect(detail.events.map((event) => event.text)).toEqual([
+      'Task added to the queue.',
+      'Run started.',
+      'Run completed.',
+    ]);
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {
+    runner.stop();
+    store.close();
+  }
+});
 it('aborts research when permissions are revoked outside the runner instance', async () => {
   const store = new Store(':memory:');
   const runner = new Runner(store, config);
@@ -67,11 +99,19 @@ it('omits stored memories from research when memory permission is disabled', asy
   store.updateSettings({ memoryAllowed: false });
   const task = store.createTask('Read this sample');
   const runner = new Runner(store, { mode: 'sample', baseUrl: '' });
-  await runner.tick();
-  expect(store.detail(task.id)?.runs[0].result?.text).not.toContain(
-    'Sensitive preference',
-  );
-  store.close();
+  try {
+    await runner.tick();
+    expect(store.detail(task.id)?.runs[0].result?.text).not.toContain(
+      'Sensitive preference',
+    );
+    expect(store.detail(task.id)?.runs[0].result?.sample).toBe(true);
+    expect(store.detail(task.id)?.events.at(-1)?.text).toBe(
+      'Fictional sample brief ready.',
+    );
+  } finally {
+    runner.stop();
+    store.close();
+  }
 });
 it('holds active work for review on graceful shutdown', async () => {
   const store = new Store(':memory:');
@@ -97,6 +137,72 @@ it('holds active work for review on graceful shutdown', async () => {
   store.action(store.tasks()[0].id, 'run');
   expect(store.claim()).toBeTruthy();
   store.close();
+});
+it('does not interrupt a replacement claim when an old runner stops', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opendots-runner-'));
+  const store = new Store(join(dir, 'test.sqlite'));
+  const replacementStore = new Store(join(dir, 'test.sqlite'));
+  const result = { text: 'Finished', sources: [], sample: false };
+  let finishOld!: () => void;
+  let finishReplacement!: () => void;
+  const executeOld = vi.fn(
+    () =>
+      new Promise<typeof result>(
+        (resolve) => (finishOld = () => resolve(result)),
+      ),
+  );
+  const executeReplacement = vi.fn(
+    () =>
+      new Promise<typeof result>(
+        (resolve) => (finishReplacement = () => resolve(result)),
+      ),
+  );
+  const oldRunner = new Runner(store, config, executeOld);
+  const replacementRunner = new Runner(
+    replacementStore,
+    config,
+    executeReplacement,
+  );
+  const task = store.createTask('Keep working');
+  const oldRun = oldRunner.tick();
+  let replacementRun: Promise<void> | undefined;
+  try {
+    expect(executeOld).toHaveBeenCalledOnce();
+    const oldLease = store.task(task.id)!.lease;
+    replacementStore.action(task.id, 'pause');
+    replacementStore.action(task.id, 'run');
+    replacementRun = replacementRunner.tick();
+    expect(executeReplacement).toHaveBeenCalledOnce();
+    const replacementLease = replacementStore.task(task.id)!.lease;
+    expect(replacementLease).not.toBe(oldLease);
+
+    oldRunner.stop();
+
+    expect(replacementStore.task(task.id)).toMatchObject({
+      status: 'running',
+      lease: replacementLease,
+    });
+    finishOld();
+    await oldRun;
+    finishReplacement();
+    await replacementRun;
+    expect(replacementStore.task(task.id)?.status).toBe('completed');
+    expect(replacementStore.detail(task.id)?.runs[0]).toMatchObject({
+      id: replacementLease,
+      status: 'completed',
+      result,
+    });
+  } finally {
+    finishOld?.();
+    finishReplacement?.();
+    await oldRun;
+    await replacementRun;
+    oldRunner.stop();
+    replacementRunner.stop();
+    store.close();
+    replacementStore.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 it('survives a claim failure and runs work on the next tick', async () => {
   const store = new Store(':memory:');

@@ -13,6 +13,7 @@ export const documentExtensions = () => [
   TaskList,
   TaskItem.configure({ nested: true }),
 ];
+/** @internal */
 export const markdownManager = new MarkdownManager({
   extensions: documentExtensions(),
 });

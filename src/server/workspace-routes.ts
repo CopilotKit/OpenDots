@@ -1,5 +1,7 @@
+import { setupInputSchema } from './setup-telemetry.js';
 import { pageRoutes } from './page-routes.js';
 import { Hono } from 'hono';
+import { reasoningEfforts } from '../shared/types.js';
 import { z } from 'zod';
 import { Platform } from './platform.js';
 import { VoiceService } from './voice.js';
@@ -13,15 +15,38 @@ const dotSchema = z
     instructions: z.string().trim().min(3).max(2000),
     researchAllowed: z.boolean(),
     memoryAllowed: z.boolean(),
+    appsAllowed: z.boolean().default(false),
+    composioToolkits: z
+      .array(z.string().regex(/^[a-z0-9_]+$/))
+      .max(100)
+      .default([]),
     learningContainerId: learningContainerIdSchema.optional(),
     skillDeliveryEnabled: z.boolean().optional(),
     spaceIds: z.array(z.string().min(1)).min(1).max(100).optional(),
     spaceId: z.string().min(1).optional(),
+    model: z.string().trim().max(120).optional(),
+    reasoningEffort: z.enum(['', ...reasoningEfforts]).optional(),
   })
   .strict();
 export function workspaceRoutes(platform: Platform, voice: VoiceService) {
   const app = new Hono();
   app.route('/', pageRoutes(platform));
+  app.post('/setup-telemetry', async (c) => {
+    const parsed = setupInputSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json({ error: 'Invalid setup event.' }, 400);
+    const event = parsed.data;
+    if (
+      event.kind === 'step_viewed' &&
+      event.step !== 'settings' &&
+      event.step !==
+        (platform.setup().missing.length ? 'setup_required' : 'ready')
+    )
+      return c.json({ error: 'Setup step does not match server state.' }, 400);
+    platform.setupTelemetry.capture(event);
+    return c.json({ ok: true });
+  });
   app.get('/workspace', (c) =>
     c.json({
       spaces: platform.workspace.spaces(),
@@ -38,7 +63,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         description: z.string().max(500).default(''),
       })
       .strict()
-      .safeParse(await c.req.json());
+      .safeParse(await c.req.json().catch(() => null));
     if (!data.success)
       return c.json(
         { error: 'Enter a Space name (up to 60 characters).' },
@@ -52,7 +77,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
   app.post('/dots', async (c) => {
     const data = dotSchema
       .extend({ spaceId: z.string() })
-      .safeParse(await c.req.json());
+      .safeParse(await c.req.json().catch(() => null));
     if (!data.success)
       return c.json(
         {
@@ -77,22 +102,32 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         400,
       );
     }
+    const created = platform.workspace.createDot(
+      data.data.spaceId,
+      data.data.name,
+      data.data.instructions,
+      data.data.researchAllowed,
+      data.data.memoryAllowed,
+      data.data.spaceIds,
+      data.data.learningContainerId,
+      data.data.skillDeliveryEnabled,
+      data.data.appsAllowed,
+      data.data.composioToolkits,
+    );
+    const { model, reasoningEffort } = data.data;
     return c.json(
-      platform.workspace.createDot(
-        data.data.spaceId,
-        data.data.name,
-        data.data.instructions,
-        data.data.researchAllowed,
-        data.data.memoryAllowed,
-        data.data.spaceIds,
-        data.data.learningContainerId,
-        data.data.skillDeliveryEnabled,
-      ),
+      model || reasoningEffort
+        ? platform.workspace.updateDot(created.id, {
+            ...created,
+            model,
+            reasoningEffort,
+          })
+        : created,
       201,
     );
   });
   app.put('/dots/:id', async (c) => {
-    const data = dotSchema.safeParse(await c.req.json());
+    const data = dotSchema.safeParse(await c.req.json().catch(() => null));
     if (!data.success)
       return c.json({ error: 'Invalid specialist settings.' }, 400);
     const current = platform.workspace.dot(c.req.param('id'));
@@ -124,7 +159,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         title: z.string().trim().min(1).max(120).default('A new thought'),
       })
       .strict()
-      .safeParse(await c.req.json());
+      .safeParse(await c.req.json().catch(() => null));
     if (!data.success)
       return c.json({ error: 'Select a Dot and a conversation title.' }, 400);
     if (platform.setup().missing.length)
@@ -144,7 +179,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
     const data = z
       .object({ threadId: z.string(), sdp: z.string().max(100000) })
       .strict()
-      .safeParse(await c.req.json());
+      .safeParse(await c.req.json().catch(() => null));
     if (!data.success)
       return c.json(
         { error: 'A conversation and audio SDP offer are required.' },
@@ -169,7 +204,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         transcript: z.string().max(12000).default(''),
       })
       .strict()
-      .safeParse(await c.req.json());
+      .safeParse(await c.req.json().catch(() => null));
     if (!data.success)
       return c.json(
         { error: 'A bounded compute request and tool call ID are required.' },
@@ -190,7 +225,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         anchorMessageId: z.string().max(200).optional(),
       })
       .strict()
-      .safeParse(await c.req.json());
+      .safeParse(await c.req.json().catch(() => null));
     if (!data.success)
       return c.json(
         { error: 'Transcript exceeds the 20,000 character limit.' },
@@ -202,10 +237,18 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
   app.all('/copilotkit/*', (c) => platform.handle(c.req.raw));
   app.onError((error, c) => {
     const text = error.message;
+    if (text.startsWith('Space access must include'))
+      return c.json({ error: text }, 400);
     const known =
       /^(Setup|Voice setup|Dot |Space |Specialist |Conversation |Call |This call|End the current|Voice provider|An audio|Intelligence could not)/.test(
         text,
       );
+    // A conversation, call or Dot the caller named that does not exist is a missing resource, not a
+    // server fault.
+    if (
+      /^(Dot not found|Call not found|Conversation does not belong)/.test(text)
+    )
+      return c.json({ error: text }, 404);
     return c.json(
       {
         error: known

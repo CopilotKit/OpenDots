@@ -11,6 +11,7 @@ export interface Settings {
   paused: boolean;
   researchAllowed: boolean;
   memoryAllowed: boolean;
+  appsAllowed: boolean;
 }
 export interface Task {
   id: string;
@@ -24,7 +25,7 @@ export interface Task {
   lease: string | null;
   leaseUntil: number | null;
 }
-export interface Source {
+interface Source {
   title: string;
   url: string;
   excerpt: string;
@@ -84,6 +85,14 @@ export interface Dot {
   instructions: string;
   researchAllowed: boolean;
   memoryAllowed: boolean;
+  appsAllowed: boolean;
+  composioToolkits: string[];
+  /** Overrides OPENAI_MODEL for this Dot; null inherits. */
+  model?: string | null;
+  /** OpenAI `reasoning_effort` for this Dot; null uses the model default. */
+  reasoningEffort?: string | null;
+  composioSessionId?: string | null;
+  composioPolicyHash?: string | null;
   createdAt: number;
   learningContainerId?: string | null;
   skillDeliveryEnabled?: boolean;
@@ -112,6 +121,7 @@ export interface SetupStatus {
   model: boolean;
   browser: boolean;
   voice: boolean;
+  composio: boolean;
   slack: string;
   missing: string[];
 }
@@ -122,3 +132,13 @@ export interface WorkspaceState {
   setup: SetupStatus;
   calls: CallReceipt[];
 }
+
+export const reasoningEfforts = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
