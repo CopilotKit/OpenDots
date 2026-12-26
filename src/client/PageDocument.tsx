@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -57,6 +58,23 @@ export function PageDocument({
 }) {
   const { controller, state } = usePageAutosave(page, onSaved);
   const draft = state.draft!;
+  const title = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const element = title.current;
+    if (!element) return;
+    let width = -1;
+    const resize = () => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      element.style.height = 'auto';
+      element.style.height = `${element.scrollHeight}px`;
+    };
+    resize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [draft.title]);
   const [source, setSource] = useState(false);
   const [move, setMove] = useState(false);
   const [notice, setNotice] = useState('');
@@ -313,14 +331,22 @@ export function PageDocument({
                 <button onClick={() => setMove(false)}>Done</button>
               </div>
             )}
-            <input
+            <textarea
+              ref={title}
               className="document-title"
               aria-label="Page title"
               placeholder="Untitled page"
+              rows={1}
               maxLength={160}
               value={draft.title}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing)
+                  event.preventDefault();
+              }}
               onChange={(event) =>
-                controller.edit({ title: event.target.value })
+                controller.edit({
+                  title: event.target.value.replace(/[\r\n]+/g, ' '),
+                })
               }
             />
             {sourceMode ? (
