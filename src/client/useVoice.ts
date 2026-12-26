@@ -4,6 +4,10 @@ import { api, authHeaders } from './api';
 // Only treat the control connection as lost after this many consecutive
 // poll failures, mirroring the grace period #26 gives the peer connection.
 const CONTROL_POLL_FAILURE_LIMIT = 3;
+// Keep the ending state bounded if the server hangup request never settles.
+const HANGUP_TIMEOUT_MS = 10_000;
+const HANGUP_UNCONFIRMED =
+  'The call stopped locally, but server confirmation was unavailable.';
 export function useVoice(
   threadId: string,
   onSaved: () => void,
@@ -73,20 +77,35 @@ export function useVoice(
     clearTimeout(current.disconnectTimer);
     ending.current = true;
     setStatus('ending');
+    const hangup = new AbortController();
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      hangup.abort();
+    }, HANGUP_TIMEOUT_MS);
     try {
       if (current.id)
-        await api(`/voice/calls/${current.id}/end`, 'POST', {
-          transcript: current.transcript.join('\n').slice(0, 20000),
-          anchorMessageId: anchor.current,
-        });
+        await api(
+          `/voice/calls/${current.id}/end`,
+          'POST',
+          {
+            transcript: current.transcript.join('\n').slice(0, 20000),
+            anchorMessageId: anchor.current,
+          },
+          hangup.signal,
+        );
+      if (hangup.signal.aborted) throw new Error(HANGUP_UNCONFIRMED);
       onSaved();
     } catch (e) {
       setError(
-        e instanceof Error
-          ? e.message
-          : 'Call ended, but its receipt could not be saved.',
+        timedOut
+          ? HANGUP_UNCONFIRMED
+          : e instanceof Error
+            ? e.message
+            : 'Call ended, but its receipt could not be saved.',
       );
     } finally {
+      clearTimeout(deadline);
       closeMedia();
       session.current = undefined;
       ending.current = false;
