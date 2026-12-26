@@ -258,6 +258,69 @@ it('saves reviewed drafts once and rechecks the Dot’s Space access', async () 
   expect(ws.pages.list(dot.spaceId)).toHaveLength(1);
 });
 
+it('updates an existing page when approving a review with pageId and expectedRevision', async () => {
+  const { ws, app } = fixture();
+  const dot = ws.dots()[0];
+  ws.bindThread('review-update', dot.id, 'Review');
+  const page = ws.pages.create(dot.spaceId, {
+    title: 'Original',
+    content: 'Old body',
+  });
+  const path = '/api/conversations/review-update/reviewed-page';
+  const draft = {
+    title: 'Revised',
+    content: 'Reviewed body',
+    spaceId: dot.spaceId,
+    pageId: page.id,
+    expectedRevision: page.revision,
+    toolCallId: 'review-update',
+  };
+  const first = await app.request(path, request(draft));
+  expect(first.status).toBe(201);
+  const saved = await first.json();
+  expect(saved).toMatchObject({
+    id: page.id,
+    title: 'Revised',
+    content: 'Reviewed body',
+    revision: 2,
+    reviewDraft: {
+      title: 'Revised',
+      content: 'Reviewed body',
+      spaceId: dot.spaceId,
+      pageId: page.id,
+      expectedRevision: page.revision,
+    },
+  });
+  expect(ws.pages.list(dot.spaceId)).toHaveLength(1);
+  const retry = await app.request(path, request(draft));
+  expect(await retry.json()).toMatchObject({ id: page.id, revision: 2 });
+  expect(ws.pages.list(dot.spaceId)).toHaveLength(1);
+  const stale = await app.request(
+    path,
+    request({
+      ...draft,
+      content: 'Stale edit',
+      toolCallId: 'review-stale',
+    }),
+  );
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({
+    error: expect.stringContaining('changed'),
+  });
+  expect(ws.pages.get(dot.spaceId, page.id).content).toBe('Reviewed body');
+  const malformed = await app.request(
+    path,
+    request({
+      title: 'Bad',
+      content: 'Bad',
+      spaceId: dot.spaceId,
+      pageId: page.id,
+      toolCallId: 'review-bad',
+    }),
+  );
+  expect(malformed.status).toBe(400);
+});
+
 it('restores review receipts through the owner API with current thread and Space authorization', async () => {
   const { ws, app } = fixture('owner-secret');
   const dot = ws.dots()[0];

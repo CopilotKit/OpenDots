@@ -205,7 +205,9 @@ export function PageReviewCard({
                 ? 'Saving…'
                 : saved
                   ? 'Continue conversation'
-                  : 'Approve & save'}
+                  : draft.success && draft.data.pageId
+                    ? 'Approve & update'
+                    : 'Approve & save'}
             </button>
             {!saved && (
               <button
@@ -224,7 +226,9 @@ export function PageReviewCard({
               ? 'Checking whether this draft was already saved.'
               : finished
                 ? 'No page was saved.'
-                : 'Nothing is saved until you approve.'}
+                : draft.success && draft.data.pageId
+                  ? 'The page is unchanged until you approve.'
+                  : 'Nothing is saved until you approve.'}
           </small>
         )}
       </footer>

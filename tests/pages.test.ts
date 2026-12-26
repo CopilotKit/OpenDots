@@ -109,6 +109,95 @@ it('migrates review receipts and retains their original draft after restart', ()
   rmSync(dir, { recursive: true });
 });
 
+it('updates a reviewed existing page in place with a revision check', () => {
+  const store = new WorkspaceStore(':memory:', 'owner');
+  const space = store.spaces()[0].id;
+  const page = store.pages.create(space, {
+    title: 'Original',
+    content: 'Old body',
+  });
+  const draft = {
+    title: 'Revised',
+    content: 'New body',
+    pageId: page.id,
+    expectedRevision: page.revision,
+  };
+  const updated = store.pages.createReviewed(
+    space,
+    draft,
+    'review-thread',
+    'call-update',
+  );
+  expect(updated).toMatchObject({
+    id: page.id,
+    title: 'Revised',
+    content: 'New body',
+    revision: 2,
+    reviewDraft: { ...draft, spaceId: space },
+  });
+  expect(store.pages.list(space)).toHaveLength(1);
+  expect(store.pages.reviewReceipt('review-thread', 'call-update')).toEqual({
+    pageId: page.id,
+    spaceId: space,
+    draft: { ...draft, spaceId: space },
+  });
+  expect(
+    store.pages.createReviewed(space, draft, 'review-thread', 'call-update')
+      .revision,
+  ).toBe(2);
+  expect(() =>
+    store.pages.createReviewed(
+      space,
+      { ...draft, content: 'Stale edit' },
+      'review-thread',
+      'call-stale',
+    ),
+  ).toThrow(/changed/);
+  expect(store.pages.get(space, page.id).content).toBe('New body');
+  expect(store.pages.reviewReceipt('review-thread', 'call-stale')).toBeNull();
+  expect(() =>
+    store.pages.createReviewed(
+      space,
+      { title: 'Bad', content: 'Bad', pageId: page.id },
+      'review-thread',
+      'call-missing-revision',
+    ),
+  ).toThrow(/both pageId and expectedRevision/);
+  expect(() =>
+    store.pages.createReviewed(
+      space,
+      { ...draft, pageId: 'missing' },
+      'review-thread',
+      'call-missing-page',
+    ),
+  ).toThrow(/Page not found/);
+  store.close();
+});
+
+it('treats explicit null review targets as a new page', () => {
+  const store = new WorkspaceStore(':memory:', 'owner');
+  const space = store.spaces()[0].id;
+  const reviewed = store.pages.createReviewed(
+    space,
+    {
+      title: 'Fresh',
+      content: 'New body',
+      pageId: null,
+      expectedRevision: null,
+    },
+    'review-thread',
+    'call-null',
+  );
+  expect(reviewed).toMatchObject({ title: 'Fresh', content: 'New body' });
+  expect(reviewed.reviewDraft).toEqual({
+    title: 'Fresh',
+    content: 'New body',
+    spaceId: space,
+  });
+  expect(store.pages.list(space)).toHaveLength(1);
+  store.close();
+});
+
 it('deletes a page and reparents descendants safely', () => {
   const store = new WorkspaceStore(':memory:', 'owner');
   const space = store.spaces()[0].id;

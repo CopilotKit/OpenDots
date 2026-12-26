@@ -155,11 +155,28 @@ export class Pages {
   }
   createReviewed(
     spaceId: string,
-    input: Pick<PageReviewDraft, 'title' | 'content'>,
+    input: Pick<
+      PageReviewDraft,
+      'title' | 'content' | 'pageId' | 'expectedRevision'
+    >,
     threadId: string,
     toolCallId: string,
   ): ReviewedPage {
     const draft = pageReviewSchema.parse({ ...input, spaceId });
+    const pageId = draft.pageId ?? undefined;
+    const expectedRevision = draft.expectedRevision ?? undefined;
+    if ((pageId === undefined) !== (expectedRevision === undefined))
+      throw new PageError(
+        'Reviews that target an existing page require both pageId and expectedRevision.',
+      );
+    const normalized: PageReviewDraft = {
+      title: draft.title,
+      content: draft.content,
+      spaceId: draft.spaceId,
+      ...(pageId !== undefined
+        ? { pageId, expectedRevision: expectedRevision! }
+        : {}),
+    };
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const previous = this.reviewReceipt(threadId, toolCallId);
@@ -171,8 +188,10 @@ export class Pages {
           );
         if (
           previous.draft &&
-          (previous.draft.title !== draft.title ||
-            previous.draft.content !== draft.content)
+          (previous.draft.title !== normalized.title ||
+            previous.draft.content !== normalized.content ||
+            (previous.draft.pageId ?? undefined) !== pageId ||
+            (previous.draft.expectedRevision ?? undefined) !== expectedRevision)
         )
           throw new PageError(
             'This review was already saved with a different draft. Start a new review for the changed draft.',
@@ -182,22 +201,61 @@ export class Pages {
         this.db.exec('COMMIT');
         return { ...page, reviewDraft: previous.draft };
       }
-      const page = this.create(
-        spaceId,
-        { title: draft.title, content: draft.content },
-        threadId,
-      );
+      const page = pageId
+        ? this.applyUpdate(spaceId, pageId, {
+            title: normalized.title,
+            content: normalized.content,
+            expectedRevision: expectedRevision!,
+          })
+        : this.create(
+            spaceId,
+            { title: normalized.title, content: normalized.content },
+            threadId,
+          );
       this.db
         .prepare(
           'INSERT INTO page_reviews (threadId,toolCallId,pageId,spaceId,draft) VALUES (?,?,?,?,?)',
         )
-        .run(threadId, toolCallId, page.id, spaceId, JSON.stringify(draft));
+        .run(
+          threadId,
+          toolCallId,
+          page.id,
+          spaceId,
+          JSON.stringify(normalized),
+        );
       this.db.exec('COMMIT');
-      return { ...page, reviewDraft: draft };
+      return { ...page, reviewDraft: normalized };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+  private applyUpdate(
+    spaceId: string,
+    id: string,
+    data: z.output<typeof pagePatch>,
+  ): Page {
+    const page = this.get(spaceId, id);
+    if (page.revision !== data.expectedRevision)
+      throw new PageError(
+        'This page changed. Reload the latest revision before saving your draft.',
+        409,
+      );
+    const parent = data.parentId === undefined ? page.parentId : data.parentId;
+    this.parent(spaceId, parent, id);
+    this.db
+      .prepare(
+        'UPDATE pages SET title=?,content=?,parentId=?,revision=revision+1,updatedAt=? WHERE id=? AND revision=?',
+      )
+      .run(
+        data.title ?? page.title,
+        data.content ?? page.content,
+        parent,
+        Date.now(),
+        id,
+        data.expectedRevision,
+      );
+    return this.get(spaceId, id);
   }
   update(spaceId: string, id: string, input: z.input<typeof pagePatch>): Page {
     const parsed = pagePatch.safeParse(input);
@@ -208,29 +266,9 @@ export class Pages {
     const data = parsed.data;
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const page = this.get(spaceId, id);
-      if (page.revision !== data.expectedRevision)
-        throw new PageError(
-          'This page changed. Reload the latest revision before saving your draft.',
-          409,
-        );
-      const parent =
-        data.parentId === undefined ? page.parentId : data.parentId;
-      this.parent(spaceId, parent, id);
-      this.db
-        .prepare(
-          'UPDATE pages SET title=?,content=?,parentId=?,revision=revision+1,updatedAt=? WHERE id=? AND revision=?',
-        )
-        .run(
-          data.title ?? page.title,
-          data.content ?? page.content,
-          parent,
-          Date.now(),
-          id,
-          data.expectedRevision,
-        );
+      const page = this.applyUpdate(spaceId, id, data);
       this.db.exec('COMMIT');
-      return this.get(spaceId, id);
+      return page;
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
