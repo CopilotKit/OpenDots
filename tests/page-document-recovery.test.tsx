@@ -14,9 +14,7 @@ vi.mock('../src/client/editor/DocumentMenu', () => ({
   },
 }));
 vi.mock('../src/client/editor/RichEditor', () => ({ default: () => null }));
-vi.mock('../src/client/PageConversation', () => ({
-  PageConversation: () => null,
-}));
+vi.mock('../src/client/Chat', () => ({ Chat: () => null }));
 import { PageDocument } from '../src/client/PageDocument';
 
 const page = {
@@ -38,7 +36,34 @@ const draft = {
 const props = () => ({
   page,
   pages: [page],
-  workspace: {} as never,
+  workspace: {
+    spaces: [],
+    dots: [
+      {
+        id: 'dot',
+        spaceId: page.spaceId,
+        spaceIds: [page.spaceId],
+        name: 'Specialist',
+        instructions: '',
+        researchAllowed: false,
+        memoryAllowed: false,
+        appsAllowed: false,
+        composioToolkits: [],
+        createdAt: 0,
+      },
+    ],
+    conversations: [],
+    setup: {
+      intelligence: true,
+      model: true,
+      browser: false,
+      voice: false,
+      composio: false,
+      slack: '',
+      missing: [],
+    },
+    calls: [],
+  },
   paused: false,
   onHome: vi.fn(),
   onOutline: vi.fn(),
@@ -243,4 +268,184 @@ it('shows an accessible download warning while keeping edits when storage is ful
   expect(
     root!.root.findByProps({ 'aria-label': 'Page title' }).props.value,
   ).toBe('Keep me');
+});
+
+const conversation = {
+  id: 'thread',
+  dotId: 'dot',
+  ownerId: 'owner',
+  title: 'Page conversation',
+  createdAt: 0,
+};
+const pagePath = '/spaces/space/pages/a';
+const chatPath = pagePath + '/conversation';
+const submitChat = async () => {
+  await act(async () => {
+    root!.root.findByProps({ id: 'page-prompt' }).props.onChange({
+      target: { value: 'What is this page about?' },
+    });
+  });
+  await act(async () => {
+    root!.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() });
+  });
+};
+const mockSaveAndChat = () => {
+  api.mockImplementation(async (path, method, patch) => {
+    if (path === pagePath && method === 'PATCH')
+      return {
+        ...page,
+        title: patch.title,
+        content: patch.content,
+        parentId: patch.parentId,
+        revision: 2,
+      };
+    if (path === chatPath && method === 'POST') return conversation;
+    throw new Error('Unexpected request');
+  });
+};
+
+it('blocks page chat with an unresolved recovered draft until explicit save', async () => {
+  createDraftStorage().write(page, draft);
+  await mount();
+  mockSaveAndChat();
+  await submitChat();
+  expect(api).not.toHaveBeenCalled();
+  expect(createDraftStorage().read(page)?.draft).toEqual(draft);
+  expect(button('Save recovered draft')).toBeDefined();
+  expect(
+    root!.root
+      .findAllByProps({ role: 'alert' })
+      .some((node) =>
+        node.children.includes(
+          'Save or resolve your document changes before starting page chat.',
+        ),
+      ),
+  ).toBe(true);
+  expect(root!.root.findByProps({ id: 'page-prompt' }).props.value).toBe(
+    'What is this page about?',
+  );
+
+  await act(async () => {
+    button('Save recovered draft').props.onClick();
+  });
+  expect(api.mock.calls).toEqual([
+    [
+      pagePath,
+      'PATCH',
+      { ...draft, expectedRevision: 1 },
+      expect.any(AbortSignal),
+    ],
+  ]);
+  expect(createDraftStorage().read(page)).toBeUndefined();
+  await submitChat();
+  expect(api.mock.calls).toEqual([
+    [
+      pagePath,
+      'PATCH',
+      { ...draft, expectedRevision: 1 },
+      expect.any(AbortSignal),
+    ],
+    [chatPath, 'POST', { dotId: 'dot' }],
+  ]);
+});
+
+it('keeps page chat blocked after cancelled discard and opens it after confirmed discard without saving', async () => {
+  createDraftStorage().write(page, draft);
+  await mount();
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  await act(async () => {
+    button('Discard recovered draft').props.onClick();
+  });
+  await submitChat();
+  expect(api).not.toHaveBeenCalled();
+  expect(createDraftStorage().read(page)?.draft).toEqual(draft);
+
+  api.mockResolvedValueOnce(page);
+  await act(async () => {
+    button('Discard recovered draft').props.onClick();
+  });
+  expect(createDraftStorage().read(page)).toBeUndefined();
+  api.mockResolvedValueOnce(conversation);
+  await submitChat();
+  expect(api.mock.calls).toEqual([
+    [pagePath],
+    [chatPath, 'POST', { dotId: 'dot' }],
+  ]);
+});
+
+it('does not save or open page chat while a recovered revision conflict is unresolved', async () => {
+  createDraftStorage().write(page, draft);
+  await mount({
+    ...props(),
+    page: { ...page, revision: 2, content: 'Remote edit' },
+  });
+  await submitChat();
+  expect(api).not.toHaveBeenCalled();
+  expect(createDraftStorage().read(page)?.draft).toEqual(draft);
+  expect(button('Load latest')).toBeDefined();
+});
+
+it('flushes ordinary unsaved edits before opening page chat', async () => {
+  await mount();
+  mockSaveAndChat();
+  await act(async () => {
+    root!.root.findByProps({ 'aria-label': 'Page title' }).props.onChange({
+      target: { value: 'New title' },
+    });
+  });
+  await submitChat();
+  expect(api.mock.calls).toEqual([
+    [
+      pagePath,
+      'PATCH',
+      {
+        title: 'New title',
+        content: page.content,
+        parentId: null,
+        expectedRevision: 1,
+      },
+      expect.any(AbortSignal),
+    ],
+    [chatPath, 'POST', { dotId: 'dot' }],
+  ]);
+});
+
+it('still retries a failed ordinary save before opening page chat', async () => {
+  await mount();
+  api.mockRejectedValueOnce(new Error('Offline'));
+  await act(async () => {
+    root!.root.findByProps({ 'aria-label': 'Page title' }).props.onChange({
+      target: { value: 'New title' },
+    });
+    await vi.advanceTimersByTimeAsync(800);
+  });
+  expect(button('Retry save')).toBeDefined();
+  expect(api.mock.calls).toHaveLength(1);
+  mockSaveAndChat();
+  await submitChat();
+  expect(api.mock.calls).toEqual([
+    [
+      pagePath,
+      'PATCH',
+      {
+        title: 'New title',
+        content: page.content,
+        parentId: null,
+        expectedRevision: 1,
+      },
+      expect.any(AbortSignal),
+    ],
+    [
+      pagePath,
+      'PATCH',
+      {
+        title: 'New title',
+        content: page.content,
+        parentId: null,
+        expectedRevision: 1,
+      },
+      expect.any(AbortSignal),
+    ],
+    [chatPath, 'POST', { dotId: 'dot' }],
+  ]);
 });

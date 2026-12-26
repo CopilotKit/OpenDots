@@ -95,7 +95,11 @@ export function PageDocument({
       window.removeEventListener('keydown', save);
     };
   }, [controller]);
-  const beforeChat = useCallback(() => controller.flush(true), [controller]);
+  const beforeChat = useCallback(async () => {
+    // Opening chat is not an explicit decision to save a recovered draft.
+    if (controller.getSnapshot().status === 'recovered') return false;
+    return controller.flush(true);
+  }, [controller]);
   const download = () => {
     const url = URL.createObjectURL(
       new Blob([draft.content], { type: 'text/markdown;charset=utf-8' }),
