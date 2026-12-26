@@ -397,6 +397,9 @@
   margin-bottom: 24px;
   outline: none;
   border-radius: 0;
+  resize: none;
+  overflow: hidden;
+  display: block;
 }
 .document-title::placeholder {
   color: #747c70;
