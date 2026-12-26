@@ -85,6 +85,18 @@ A non-empty `INTELLIGENCE_GATEWAY_WS_URL` takes precedence over `INTELLIGENCE_WS
 
 The model environment variable names follow the configured provider adapter. Provider credentials belong in `.env`, not client-side variables or source code. A Dot's settings can override the model and set `reasoning_effort` for that Dot. Dots always send tools over Chat Completions, where OpenAI reasoning models accept only `none`; any other value fails the turn with the provider's error. Conversation history lives in the configured Intelligence project; copying the SQLite file alone does not back up that history.
 
+### LLMTR
+
+[LLMTR](https://llmtr.com) is an OpenAI-compatible gateway for Dot chat and research. No additional provider package or UI control is needed; replace the model defaults in `.env` with:
+
+```dotenv
+OPENAI_API_KEY=llmtr-...
+OPENAI_BASE_URL=https://llmtr.com/v1
+OPENAI_MODEL=qwen/qwen3.8-27b-free
+```
+
+Then restart OpenDots and send a Dot a message. `GET https://llmtr.com/v1/models` lists model ids without a key; choose an id whose `supported_endpoints` includes `/v1/chat/completions`, such as `qwen/qwen3.8-27b-free` (free) or `llmtr/qwen3-8-27b`. Send `llmtr/` prefixes unchanged. Node keeps the last assignment in `.env`, so ensure only one `OPENAI_MODEL` line is active. LLMTR applies to Dot chat and research only; voice keeps using the OpenAI Realtime API.
+
 ## Pages and page conversations
 
 Select a Space to open its page library. Search for a document, switch between grid and list views, or create a new page. The visual editor supports formatting, headings, lists, checklists, tables, and slash commands. Use `/` to insert a block and Cmd/Ctrl+S to save immediately. Pages autosave after editing pauses; the save status tells you whether changes reached the server.
