@@ -25,6 +25,7 @@ export function validateRuntimeScope(
   // Match the whole path. The SDK accepts suffix matches, so accepting arbitrary
   // prefixes here would validate a different thread than the SDK dispatches.
   if (path === 'info' || path === 'threads') methods = ['GET'];
+  else if (path === 'inspector-metadata') methods = ['GET'];
   else if (path === 'threads/subscribe') methods = ['POST'];
   else if ((match = path.match(/^agent\/([^/]+)\/(run|connect|suggest)$/))) {
     agentId = id(match[1]);

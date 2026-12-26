@@ -1,6 +1,10 @@
 let token = sessionStorage.getItem('opendots-token') ?? '';
+let headers: Record<string, string> = token
+  ? { Authorization: `Bearer ${token}` }
+  : {};
 export function setToken(value: string) {
   token = value;
+  headers = value ? { Authorization: `Bearer ${value}` } : {};
   if (value) sessionStorage.setItem('opendots-token', value);
   else sessionStorage.removeItem('opendots-token');
 }
@@ -42,5 +46,5 @@ export async function api<T>(
   return data as T;
 }
 export function authHeaders(): Record<string, string> {
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return headers;
 }
