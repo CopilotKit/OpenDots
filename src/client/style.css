@@ -2128,6 +2128,7 @@ h3 {
 }
 .live-chat {
   height: 100%;
+  width: 100%;
   max-width: 850px;
   display: flex;
   flex-direction: column;
