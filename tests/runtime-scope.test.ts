@@ -27,6 +27,20 @@ it('blocks unbound cross-Dot run and inspector routes before contacting Intellig
   ).toThrow();
   expect(() =>
     validateRuntimeScope(
+      new Request('http://localhost/api/copilotkit/inspector-metadata'),
+      store,
+      null,
+    ),
+  ).not.toThrow();
+  expect(() =>
+    validateRuntimeScope(
+      new Request('http://localhost/api/copilotkit/threads/inspector-metadata'),
+      store,
+      null,
+    ),
+  ).toThrow();
+  expect(() =>
+    validateRuntimeScope(
       new Request(`http://localhost/api/copilotkit/agent/${dot.id}/run`, {
         method: 'POST',
       }),
