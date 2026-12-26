@@ -5,6 +5,26 @@ import { api } from './api';
 const reviewPath = (threadId: string) =>
   `/conversations/${encodeURIComponent(threadId)}/reviewed-page`;
 
+/** Tool arguments may carry explicit nulls for optional fields. */
+export function normalizePageReviewDraft(
+  draft: PageReviewDraft,
+): PageReviewDraft {
+  const pageId = draft.pageId ?? undefined;
+  const expectedRevision = draft.expectedRevision ?? undefined;
+  if ((pageId === undefined) !== (expectedRevision === undefined))
+    throw new Error(
+      'Reviews that target an existing page require both pageId and expectedRevision.',
+    );
+  return {
+    title: draft.title,
+    content: draft.content,
+    spaceId: draft.spaceId,
+    ...(pageId !== undefined
+      ? { pageId, expectedRevision: expectedRevision! }
+      : {}),
+  };
+}
+
 export type DeletedReview = {
   deleted: true;
   pageId: string;
@@ -33,7 +53,10 @@ export function matchesReviewedDraft(
     draft.success &&
     draft.data.title === page.reviewDraft.title &&
     draft.data.content === page.reviewDraft.content &&
-    draft.data.spaceId === page.reviewDraft.spaceId
+    draft.data.spaceId === page.reviewDraft.spaceId &&
+    (draft.data.pageId ?? null) === (page.reviewDraft.pageId ?? null) &&
+    (draft.data.expectedRevision ?? null) ===
+      (page.reviewDraft.expectedRevision ?? null)
   );
 }
 
@@ -53,7 +76,7 @@ export async function decidePageReview(
     return previous;
   }
   if (!approved) return null;
-  const draft = pageReviewSchema.parse(args);
+  const draft = normalizePageReviewDraft(pageReviewSchema.parse(args));
   return api<ReviewedPage>(reviewPath(threadId), 'POST', {
     ...draft,
     toolCallId,

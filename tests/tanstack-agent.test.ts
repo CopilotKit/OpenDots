@@ -185,7 +185,21 @@ it('offers the canonical review tool and waits for the client without saving a p
   expect(request.tools).toContainEqual(
     expect.objectContaining({
       type: 'function',
-      function: expect.objectContaining(pageReviewTool),
+      function: expect.objectContaining({
+        name: pageReviewTool.name,
+        description: pageReviewTool.description,
+        parameters: expect.objectContaining({
+          type: 'object',
+          required: expect.arrayContaining([
+            'title',
+            'content',
+            'spaceId',
+            'pageId',
+            'expectedRevision',
+          ]),
+          properties: pageReviewTool.parameters.properties,
+        }),
+      }),
     }),
   );
   expect(JSON.stringify(request)).not.toContain('forged instructions');

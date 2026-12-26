@@ -118,6 +118,78 @@ it('rejects a changed restored draft before sending a decision or another save',
   ).toHaveLength(0);
 });
 
+it('forwards an existing page target and its revision when approving a review', async () => {
+  const draft = {
+    title: 'Brief',
+    content: 'Updated evidence',
+    spaceId: 'space',
+    pageId: 'page',
+    expectedRevision: 2,
+  };
+  const page = { id: 'page', spaceId: 'space', reviewDraft: draft };
+  vi.mocked(api).mockResolvedValueOnce(null).mockResolvedValueOnce(page);
+  expect(await decidePageReview('thread', 'call', draft, true)).toBe(page);
+  expect(api).toHaveBeenLastCalledWith(
+    '/conversations/thread/reviewed-page',
+    'POST',
+    { ...draft, toolCallId: 'call' },
+  );
+});
+
+it('normalizes explicit null target fields from strict tool output to a new page', async () => {
+  const draft = {
+    title: 'Brief',
+    content: 'Evidence',
+    spaceId: 'space',
+    pageId: null,
+    expectedRevision: null,
+  };
+  vi.mocked(api)
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id: 'saved', spaceId: 'space' });
+  await decidePageReview('thread', 'call', draft, true);
+  expect(api).toHaveBeenLastCalledWith(
+    '/conversations/thread/reviewed-page',
+    'POST',
+    {
+      title: 'Brief',
+      content: 'Evidence',
+      spaceId: 'space',
+      toolCallId: 'call',
+    },
+  );
+});
+
+it('rejects a changed page target or base revision on a restored review', async () => {
+  const original = {
+    title: 'Brief',
+    content: 'Approved text',
+    spaceId: 'space',
+    pageId: 'page',
+    expectedRevision: 2,
+  };
+  vi.mocked(api).mockResolvedValue({
+    id: 'page',
+    spaceId: 'space',
+    revision: 3,
+    reviewDraft: original,
+  });
+  expect(
+    await decidePageReview('thread', 'call', original, true),
+  ).toMatchObject({ id: 'page' });
+  for (const changed of [
+    { ...original, pageId: 'other-page' },
+    { ...original, expectedRevision: 3 },
+  ]) {
+    await expect(
+      decidePageReview('thread', 'call', changed, true),
+    ).rejects.toThrow('different draft');
+  }
+  expect(
+    vi.mocked(api).mock.calls.filter((call) => call[1] === 'POST'),
+  ).toHaveLength(0);
+});
+
 it('hides decisions and unsaved claims until the persisted receipt is checked', () => {
   const html = renderToStaticMarkup(
     <PageReviewCard
