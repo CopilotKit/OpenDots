@@ -95,7 +95,11 @@ export function PageDocument({
       window.removeEventListener('keydown', save);
     };
   }, [controller]);
-  const beforeChat = useCallback(() => controller.flush(true), [controller]);
+  const beforeChat = useCallback(async () => {
+    // Opening chat is not an explicit decision to save a recovered draft.
+    if (controller.getSnapshot().status === 'recovered') return false;
+    return controller.flush(true);
+  }, [controller]);
   const download = () => {
     const url = URL.createObjectURL(
       new Blob([draft.content], { type: 'text/markdown;charset=utf-8' }),
@@ -160,7 +164,9 @@ export function PageDocument({
           ? 'Unsaved changes'
           : state.status === 'conflict'
             ? 'Changes need review'
-            : 'Could not save';
+            : state.status === 'recovered'
+              ? 'Recovered draft'
+              : 'Could not save';
   return (
     <section
       className={`document-session ${chatOpen ? 'chat-visible' : ''}`}
@@ -236,11 +242,10 @@ export function PageDocument({
                     );
                     onDeleted(page.id);
                     onRefresh();
-                    // A slow DELETE can finish after the user opened another
-                    // page: only leave, and drop the pending autosave, if this
-                    // document is still the one on screen.
+                    controller.dispose(true);
+                    // A slow DELETE can finish after another page was opened:
+                    // clear this page's draft, but do not navigate away.
                     if (open.current) {
-                      controller.dispose();
                       onDirty(false);
                       onHome();
                     }
@@ -270,11 +275,26 @@ export function PageDocument({
                       Retry save
                     </button>
                   )}
+                  {state.status === 'recovered' && (
+                    <button onClick={() => void controller.flush(true)}>
+                      Save recovered draft
+                    </button>
+                  )}
                   <button onClick={download}>Download draft</button>
-                  {state.status === 'conflict' && (
-                    <button onClick={() => void latest()}>Load latest</button>
+                  {['conflict', 'recovered'].includes(state.status) && (
+                    <button onClick={() => void latest()}>
+                      {state.status === 'recovered'
+                        ? 'Discard recovered draft'
+                        : 'Load latest'}
+                    </button>
                   )}
                 </div>
+              </div>
+            )}
+            {state.recoveryError && controller.dirty && (
+              <div className="document-save-notice" role="alert">
+                <p>{state.recoveryError}</p>
+                <button onClick={download}>Download draft</button>
               </div>
             )}
             {notice && (

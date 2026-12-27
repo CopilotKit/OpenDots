@@ -1,5 +1,7 @@
+import { clearPageDrafts } from './editor/draft-storage';
 let token = sessionStorage.getItem('opendots-token') ?? '';
 export function setToken(value: string) {
+  if (value !== token) clearPageDrafts();
   token = value;
   if (value) sessionStorage.setItem('opendots-token', value);
   else sessionStorage.removeItem('opendots-token');

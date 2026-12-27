@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Page } from '../../server/pages';
 import { api } from '../api';
 import { PageAutosave } from './autosave';
+import { createDraftStorage } from './draft-storage';
 export function usePageAutosave(page: Page, onSaved: (page: Page) => void) {
   const [controller] = useState(() => {
     const instance = new PageAutosave(async (id, patch, signal) => {
@@ -13,7 +14,7 @@ export function usePageAutosave(page: Page, onSaved: (page: Page) => void) {
       );
       onSaved(result);
       return result;
-    });
+    }, createDraftStorage());
     instance.receive(page);
     return instance;
   });
