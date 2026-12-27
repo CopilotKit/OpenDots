@@ -195,6 +195,74 @@ it('ignores completion from an unmounted controller instead of deleting the reop
   reopened.dispose();
 });
 
+it.each(['abort', 'late success'])(
+  'drops a queued explicit save after unmount (%s) and keeps the reopened draft',
+  async (completion) => {
+    vi.useFakeTimers();
+    const recovery = recoveryStore();
+    const pending = deferred<Page>();
+    const queued = deferred<Page>();
+    const save = vi
+      .fn<SavePage>()
+      .mockReturnValueOnce(pending.promise)
+      .mockReturnValueOnce(queued.promise);
+    const first = new PageAutosave(save, recovery);
+    first.receive(page);
+    first.edit({ content: 'Old draft' });
+    const saving = first.flush(true);
+    const waiting = first.flush(true);
+    first.dispose();
+    expect(save.mock.calls[0][2].aborted).toBe(true);
+    if (completion === 'abort') pending.reject(new Error('Aborted'));
+    else pending.resolve({ ...page, content: 'Old draft', revision: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const reopened = new PageAutosave(save, recovery);
+    reopened.receive(page);
+    reopened.edit({ content: 'Reopened draft' });
+    // Settle any stale queued request so it cannot hide a storage deletion.
+    queued.resolve({ ...page, content: 'Old draft', revision: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    const outcomes = await Promise.all([saving, waiting]);
+    expect({
+      writes: save.mock.calls.length,
+      outcomes,
+      stored: recovery.read(page)?.draft.content,
+      visible: reopened.getSnapshot().draft?.content,
+    }).toEqual({
+      writes: 1,
+      outcomes: [false, false],
+      stored: 'Reopened draft',
+      visible: 'Reopened draft',
+    });
+    reopened.dispose();
+  },
+);
+
+it('allows a queued explicit save to retry a failed request in the same generation', async () => {
+  vi.useFakeTimers();
+  const recovery = recoveryStore();
+  const pending = deferred<Page>();
+  const save = vi
+    .fn<SavePage>()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ ...page, content: 'New draft', revision: 2 });
+  const autosave = new PageAutosave(save, recovery);
+  autosave.receive(page);
+  autosave.edit({ content: 'New draft' });
+  const saving = autosave.flush(true);
+  const waiting = autosave.flush(true);
+  pending.reject(new Error('Offline'));
+  expect(await Promise.all([saving, waiting])).toEqual([false, true]);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[1][1]).toMatchObject({
+    content: 'New draft',
+    expectedRevision: 1,
+  });
+  expect(recovery.read(page)).toBeUndefined();
+  autosave.dispose();
+});
+
 it('continues editing and saving when recovery storage fails and reports the limitation', async () => {
   vi.useFakeTimers();
   const recovery = recoveryStore();

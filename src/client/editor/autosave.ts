@@ -144,7 +144,9 @@ export class PageAutosave {
   async flush(retry = false): Promise<boolean> {
     clearTimeout(this.timer);
     if (this.pending) {
+      const waitingGeneration = this.generation;
       await this.pending;
+      if (waitingGeneration !== this.generation) return false;
       return this.changed ? this.flush(retry) : this.state.status === 'saved';
     }
     if (!this.state.page || !this.state.draft) return false;
