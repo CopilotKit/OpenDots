@@ -41,7 +41,12 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('RTCPeerConnection', FakePeer);
   vi.stubGlobal('navigator', {
-    mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) },
+    mediaDevices: {
+      getUserMedia: async () => ({
+        getTracks: () => [track],
+        getAudioTracks: () => [track],
+      }),
+    },
   });
   vi.stubGlobal(
     'Audio',
