@@ -4,6 +4,7 @@ import { api, authHeaders } from './api';
 // Only treat the control connection as lost after this many consecutive
 // poll failures, mirroring the grace period #26 gives the peer connection.
 const CONTROL_POLL_FAILURE_LIMIT = 3;
+const END_TIMEOUT_MS = 10_000;
 export function useVoice(
   threadId: string,
   onSaved: () => void,
@@ -73,20 +74,50 @@ export function useVoice(
     clearTimeout(current.disconnectTimer);
     ending.current = true;
     setStatus('ending');
+    const controller = new AbortController();
+    let endTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      if (current.id)
-        await api(`/voice/calls/${current.id}/end`, 'POST', {
-          transcript: current.transcript.join('\n').slice(0, 20000),
-          anchorMessageId: anchor.current,
-        });
+      if (current.id) {
+        const request = api(
+          `/voice/calls/${current.id}/end`,
+          'POST',
+          {
+            transcript: current.transcript.join('\n').slice(0, 20000),
+            anchorMessageId: anchor.current,
+          },
+          controller.signal,
+        );
+        request.catch(() => {});
+        await Promise.race([
+          request,
+          new Promise<never>((_, reject) => {
+            endTimer = setTimeout(() => {
+              controller.abort();
+              reject(
+                new Error(
+                  'Call ended locally, but server confirmation timed out.',
+                ),
+              );
+            }, END_TIMEOUT_MS);
+          }),
+        ]);
+        if (controller.signal.aborted) {
+          throw new Error(
+            'Call ended locally, but server confirmation timed out.',
+          );
+        }
+      }
       onSaved();
     } catch (e) {
       setError(
-        e instanceof Error
-          ? e.message
-          : 'Call ended, but its receipt could not be saved.',
+        controller.signal.aborted
+          ? 'Call ended locally, but server confirmation timed out.'
+          : e instanceof Error
+            ? e.message
+            : 'Call ended, but its receipt could not be saved.',
       );
     } finally {
+      clearTimeout(endTimer);
       closeMedia();
       session.current = undefined;
       ending.current = false;
