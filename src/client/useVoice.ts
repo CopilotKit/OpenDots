@@ -17,6 +17,10 @@ export function useVoice(
   const ending = useRef(false);
   const [error, setError] = useState('');
   const [muted, setMuted] = useState(false);
+  // Mute can be requested while getUserMedia is still pending, before the
+  // session (and its stream) exists, so the intent has to outlive the state
+  // update and be applied when the tracks arrive.
+  const mutedRef = useRef(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
   const [startedAt, setStartedAt] = useState<number>();
   const [phase, setPhase] = useState<'listening' | 'speaking' | 'thinking'>(
@@ -144,6 +148,7 @@ export function useVoice(
     setStatus('connecting');
     setError('');
     setMuted(false);
+    mutedRef.current = false;
     setSpeakerMuted(false);
     setStartedAt(undefined);
     setPhase('listening');
@@ -156,6 +161,10 @@ export function useVoice(
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+      // Apply a mute requested while the permission prompt was open.
+      stream.getAudioTracks().forEach((track) => {
+        track.enabled = !mutedRef.current;
+      });
       const pc = new RTCPeerConnection();
       const audio = new Audio();
       audio.autoplay = true;
@@ -337,7 +346,10 @@ export function useVoice(
     }
   };
   const toggleMute = () => {
-    const next = !muted;
+    // Read the ref, not state: two quick presses must cancel out, and state
+    // has not re-rendered between them.
+    const next = !mutedRef.current;
+    mutedRef.current = next;
     session.current?.stream.getAudioTracks().forEach((track) => {
       track.enabled = !next;
     });
